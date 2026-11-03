@@ -17,3 +17,4 @@ from . import test_recipients
 from . import test_imap_tls
 from . import test_partner_match
 from . import test_special_folders
+from . import test_move_expunge
