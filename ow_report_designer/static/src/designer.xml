@@ -1,0 +1,1041 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+<t t-name="ow_report_designer.Designer">
+    <div class="rp_designer d-flex flex-column vh-100" tabindex="1" t-ref="root">
+
+        <div class="rp_topbar d-flex align-items-center px-3">
+            <div class="rp_brand"><i class="fa fa-cube"/><span>Designer</span></div>
+            <input class="rp_name_input"
+                   placeholder="Untitled report"
+                   title="Report name"
+                   t-att-value="state.name"
+                   t-on-input="ev => { state.name = ev.target.value; state.dirty = true; }"/>
+            <span t-if="state.isTemplate" class="rp_kind_badge">Template</span>
+            <span t-if="state.dirty" class="rp_dirty_pill" title="You have unsaved changes">
+                <i class="fa fa-circle"/>Unsaved
+            </span>
+            <div class="ms-auto d-flex align-items-center gap-1">
+                <button class="btn rp_gbtn rp_tbtn" t-on-click="undo" title="Undo (Ctrl+Z)"
+                        t-att-disabled="!canUndo">
+                    <i class="fa fa-undo"/><span>Undo</span>
+                </button>
+                <button class="btn rp_gbtn rp_tbtn" t-on-click="redo" title="Redo (Ctrl+Shift+Z)"
+                        t-att-disabled="!canRedo">
+                    <i class="fa fa-repeat"/><span>Redo</span>
+                </button>
+                <span class="rp_sep"/>
+                <button class="btn rp_gbtn rp_tbtn" t-on-click="duplicateSelected" title="Duplicate selection (Ctrl+D)">
+                    <i class="fa fa-copy"/><span>Duplicate</span>
+                </button>
+                <button class="btn rp_gbtn rp_gdanger rp_tbtn" t-on-click="deleteSelected" title="Delete selection (Del)">
+                    <i class="fa fa-trash"/><span>Delete</span>
+                </button>
+                <span class="rp_sep"/>
+                <select t-if="state.languages.length > 1" class="form-select form-select-sm rp_langsel"
+                        title="Language the canvas and Preview show the texts in"
+                        t-on-change="ev => this.setCanvasLang(ev.target.value)">
+                    <option value="" t-att-selected="!state.canvasLang ? true : undefined">Default texts</option>
+                    <t t-foreach="state.languages" t-as="lng" t-key="lng[0]">
+                        <option t-att-value="lng[0]" t-att-selected="state.canvasLang === lng[0] ? true : undefined"
+                                t-esc="lng[1]"/>
+                    </t>
+                </select>
+                <div class="rp_zoomgroup" role="group">
+                    <button class="btn rp_gbtn rp_gicon" t-on-click="() => this.setZoom(state.zoom - 0.1)" title="Zoom out">−</button>
+                    <button class="btn rp_gbtn rp_zoom" t-on-click="resetZoom" title="Reset zoom to 100%">
+                        <t t-esc="Math.round(state.zoom * 100)"/>%
+                    </button>
+                    <button class="btn rp_gbtn rp_gicon" t-on-click="() => this.setZoom(state.zoom + 0.1)" title="Zoom in">+</button>
+                </div>
+                <button class="btn rp_pbtn rp_tbtn" t-on-click="save" title="Save (Ctrl+S)">
+                    <span>Save</span><span class="rp_save_dot" t-if="state.dirty"/>
+                </button>
+                <button class="btn rp_gbtn rp_tbtn" t-on-click="openSaveAsTemplate" title="Save the current design as a reusable template">
+                    <i class="fa fa-bookmark-o"/><span>Save as template</span>
+                </button>
+                <button class="btn rp_gbtn rp_tbtn" t-on-click="preview" title="Render a PDF with live data (opens in a new tab)">
+                    <i class="fa fa-search-plus"/><span>Preview</span>
+                </button>
+                <div class="position-relative">
+                    <button class="btn rp_gbtn rp_tbtn rp_more_btn" title="History, export and import"
+                            t-on-click="() => { state.moreOpen = !state.moreOpen; }">
+                        <i class="fa fa-ellipsis-v"/>
+                    </button>
+                    <div t-if="state.moreOpen" class="rp_more_menu" t-on-click="() => { state.moreOpen = false; }">
+                        <button class="dropdown-item rp_hist_btn" t-on-click="openHistory"><i class="fa fa-history me-2"/>Version history</button>
+                        <button class="dropdown-item rp_export_btn" t-on-click="exportDesign"><i class="fa fa-download me-2"/>Export design (JSON)</button>
+                        <button class="dropdown-item rp_import_btn" t-on-click="pickImportFile"><i class="fa fa-upload me-2"/>Import design…</button>
+                    </div>
+                </div>
+                <button class="btn rp_gbtn rp_tbtn" t-on-click="close" title="Back to the report list">
+                    <i class="fa fa-times"/><span>Close</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="rp_workarea d-flex flex-grow-1 overflow-hidden">
+
+            <div class="rp_panel rp_left d-flex flex-column">
+                <div class="rp_panel_body">
+                    <div class="rp_section_title"><i class="fa fa-sliders"/>Report Settings</div>
+                    <label class="rp_label">Model</label>
+                    <select class="form-select form-select-sm mb-2"
+                            title="Which record type this report prints"
+                            t-on-change="ev => this.setSetting('model', ev.target.value)">
+                        <t t-foreach="state.models" t-as="m" t-key="m.model">
+                            <option t-att-value="m.model"
+                                    t-att-selected="m.model === state.settings.model ? true : undefined"
+                                    t-esc="m.name"/>
+                        </t>
+                    </select>
+                    <label class="rp_label">Report Type</label>
+                    <select class="form-select form-select-sm mb-2"
+                            t-on-change="ev => this.setSetting('report_type', ev.target.value)">
+                        <option value="pdf" t-att-selected="state.settings.report_type === 'pdf' ? true : undefined">PDF</option>
+                        <option value="html" t-att-selected="state.settings.report_type === 'html' ? true : undefined">HTML</option>
+                    </select>
+                    <label class="rp_label">Paper Format</label>
+                    <select class="form-select form-select-sm mb-2"
+                            t-on-change="ev => this.setSetting('paper_format', ev.target.value)">
+                        <t t-foreach="paperOptions" t-as="p" t-key="p.key">
+                            <option t-att-value="p.key"
+                                    t-att-selected="p.key === state.settings.paper_format ? true : undefined"
+                                    t-esc="p.label"/>
+                        </t>
+                    </select>
+                    <label class="rp_label">Language</label>
+                    <select class="form-select form-select-sm mb-2"
+                            title="Language the report prints in: texts, field values, dates and numbers"
+                            t-on-change="ev => this.setSetting('lang', ev.target.value)">
+                        <option value="auto" t-att-selected="(state.settings.lang || 'auto') === 'auto' ? true : undefined">Customer's language (auto)</option>
+                        <option value="user" t-att-selected="state.settings.lang === 'user' ? true : undefined">Language of the printing user</option>
+                        <t t-foreach="state.languages" t-as="lng" t-key="lng[0]">
+                            <option t-att-value="lng[0]" t-att-selected="state.settings.lang === lng[0] ? true : undefined"
+                                    t-esc="lng[1]"/>
+                        </t>
+                    </select>
+                    <label class="rp_label">Margins (mm) — guides</label>
+                    <div class="row g-1 mb-2 rp_mmgrid">
+                        <div class="col-6">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text" title="Top margin / header band">T</span>
+                                <input type="number" class="form-control" step="0.5" min="0"
+                                       t-att-value="state.settings.margin_top"
+                                       t-on-change="ev => this.setSetting('margin_top', parseFloat(ev.target.value) || 0)"/>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text" title="Bottom margin">B</span>
+                                <input type="number" class="form-control" step="0.5" min="0"
+                                       t-att-value="state.settings.margin_bottom"
+                                       t-on-change="ev => this.setSetting('margin_bottom', parseFloat(ev.target.value) || 0)"/>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text" title="Left margin (visual guide only)">L</span>
+                                <input type="number" class="form-control" step="0.5" min="0"
+                                       t-att-value="state.settings.margin_left"
+                                       t-on-change="ev => this.setSetting('margin_left', parseFloat(ev.target.value) || 0)"/>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text" title="Right margin (visual guide only)">R</span>
+                                <input type="number" class="form-control" step="0.5" min="0"
+                                       t-att-value="state.settings.margin_right"
+                                       t-on-change="ev => this.setSetting('margin_right', parseFloat(ev.target.value) || 0)"/>
+                            </div>
+                        </div>
+                    </div>
+
+                    <details class="rp_print_opts mb-2">
+                        <summary class="rp_section_title mt-2"><i class="fa fa-print"/>Printing &amp; Preview</summary>
+                        <label class="rp_label mt-1">Preview record</label>
+                        <input class="form-control form-control-sm mb-1" placeholder="Search a record…"
+                               title="Type to search the record the canvas and Preview show"
+                               t-on-input="ev => this.searchPreviewRecords(ev.target.value)"/>
+                        <select class="form-select form-select-sm mb-2"
+                                t-on-change="ev => this.setPreviewRecord(ev.target.value)">
+                            <option value="" t-att-selected="!state.settings.preview_res_id ? true : undefined">Newest record</option>
+                            <t t-foreach="previewRecordOptions" t-as="rec" t-key="rec[0]">
+                                <option t-att-value="rec[0]"
+                                        t-att-selected="state.settings.preview_res_id === rec[0] ? true : undefined"
+                                        t-esc="rec[1]"/>
+                            </t>
+                        </select>
+                        <label class="rp_label">Use instead of</label>
+                        <select class="form-select form-select-sm mb-1 rp_replaces"
+                                t-att-disabled="!state.canReplace"
+                                t-att-title="state.canReplace ? 'Print this design instead of the standard report: Print menu, email and customer portal' : 'Only Report Designer managers can replace standard reports'"
+                                t-on-change="ev => this.setReplaces(ev.target.value)">
+                            <option value="" t-att-selected="!state.replacesReportId ? true : undefined">— no standard report —</option>
+                            <t t-foreach="state.replaceable" t-as="r" t-key="r.id">
+                                <option t-att-value="r.id" t-att-selected="state.replacesReportId === r.id ? true : undefined"
+                                        t-esc="r.name"/>
+                            </t>
+                        </select>
+                        <div t-if="state.replacesReportId" class="rp_hint mb-2">
+                            Every print of that report (Print menu, email, portal) uses this design after Save.
+                        </div>
+                        <label class="rp_label">File name</label>
+                        <input class="form-control form-control-sm mb-1 rp_filename"
+                               placeholder="e.g. Invoice {name}"
+                               title="Name of the PDF; {field} is replaced by the record's value, e.g. {name} or {partner_id.name}"
+                               t-att-value="state.settings.filename || ''"
+                               t-on-change="ev => this.setSetting('filename', ev.target.value)"/>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="rp_attach"
+                                   t-att-checked="!!state.settings.attachment"
+                                   t-on-change="ev => this.setSetting('attachment', ev.target.checked)"/>
+                            <label class="form-check-label" for="rp_attach"
+                                   title="The first print is stored as attachment of the record; later prints return that stored PDF">Save PDF as attachment</label>
+                        </div>
+                    </details>
+
+                    <div class="rp_section_title mt-2"><i class="fa fa-database"/>Model Fields</div>
+                </div>
+                <div class="rp_panel_fields flex-grow-1 overflow-hidden">
+                    <FieldTree designer="this" modelRev="state.modelRev"/>
+                </div>
+            </div>
+
+            <Canvas designer="this" rev="state.rev"/>
+
+            <div class="rp_panel rp_right">
+                <t t-if="state.selection.length">
+                    <PropertiesPanel designer="this" elId="state.selection[0]" rev="state.rev"/>
+                </t>
+                <t t-else="">
+                    <div class="rp_panel_body overflow-auto h-100">
+                        <div class="rp_section_title"><i class="fa fa-puzzle-piece"/>Components</div>
+                        <div class="rp_hint mb-2">Click to place in the middle of the page, or drag it onto an exact spot.</div>
+                        <t t-foreach="componentGroups" t-as="grp" t-key="grp.label">
+                            <div class="rp_cat" t-esc="grp.label"/>
+                            <div class="rp_palette">
+                                <t t-foreach="grp.items" t-as="c" t-key="c.type">
+                                    <div t-att-class="'rp_tile rp_tile_' + c.type" draggable="true"
+                                         t-att-title="'Add ' + c.label"
+                                         t-on-dragstart="ev => { ev.dataTransfer.setData('text/plain', JSON.stringify({ kind: 'component', type: c.type })); ev.dataTransfer.effectAllowed = 'copy'; }"
+                                         t-on-click="() => this.handleDropPayload({ kind: 'component', type: c.type }, paper.w / 2, paper.h / 2)">
+                                        <span class="rp_tile_icon"><i t-att-class="c.icon"/></span>
+                                        <span t-esc="c.label"/>
+                                    </div>
+                                </t>
+                            </div>
+                        </t>
+
+                        <div class="rp_section_title mt-3"><i class="fa fa-files-o"/>Start from Template</div>
+                        <button class="btn btn-sm w-100 mb-1 rp_tpl_btn rp_tpl_blank" t-on-click="blankDesign">
+                            <i class="fa fa-file-o me-1"/>Blank report
+                        </button>
+                        <t t-foreach="builtinTemplates" t-as="t" t-key="t.id">
+                            <button class="btn btn-sm w-100 mb-1 rp_tpl_btn rp_tpl_builtin text-start"
+                                    t-att-title="t.description"
+                                    t-on-click="() => this.loadTemplate(t)">
+                                <span class="d-block text-truncate"><i class="fa fa-magic me-1"/><t t-out="t.name"/></span>
+                                <span class="rp_tpl_model d-block text-truncate" t-out="t.model_name or t.model"/>
+                            </button>
+                        </t>
+                        <t t-foreach="state.templates" t-as="tpl" t-key="tpl.id">
+                            <button class="btn btn-sm w-100 mb-1 rp_tpl_btn text-start text-truncate"
+                                    t-att-title="'Load template: ' + tpl.name"
+                                    t-on-click="ev => this.loadUserTemplate(tpl)">
+                                <i class="fa fa-bookmark-o me-1"/>
+                                <t t-out="tpl.name"/>
+                            </button>
+                        </t>
+                    </div>
+                </t>
+            </div>
+        </div>
+
+        <datalist id="rp_field_list">
+            <t t-foreach="state.fieldOptions" t-as="f" t-key="f.path">
+                <option t-att-value="f.path" t-att-label="f.string"/>
+            </t>
+        </datalist>
+    </div>
+</t>
+
+<t t-name="ow_report_designer.Canvas">
+    <div class="rp_canvas_wrap flex-grow-1 overflow-auto">
+        <div class="rp_canvas_scroll d-inline-block p-4 pt-2">
+            <div class="rp_ruler rp_ruler_h"
+                 t-att-style="'width:' + (paper.w * 3.7795 * zoom) + 'px;margin-left:20px;'">
+                <t t-foreach="rulerTicksH" t-as="mm" t-key="mm">
+                    <span class="rp_tick" t-att-style="'left:' + (mm * 3.7795 * zoom) + 'px'">
+                        <t t-if="mm % 50 === 0" t-esc="mm"/>
+                    </span>
+                </t>
+            </div>
+            <div class="d-flex">
+                <div class="rp_ruler rp_ruler_v" t-att-style="'height:' + (paper.h * 3.7795 * zoom) + 'px'">
+                    <t t-foreach="rulerTicksV" t-as="mm" t-key="mm">
+                        <span class="rp_tick" t-att-style="'top:' + (mm * 3.7795 * zoom) + 'px'">
+                            <t t-if="mm % 50 === 0" t-esc="mm"/>
+                        </span>
+                    </t>
+                </div>
+                <div class="rp_page_shadow position-relative"
+                     t-att-style="'width:' + (paper.w * 3.7795 * zoom) + 'px;height:' + (paper.h * 3.7795 * zoom) + 'px;'">
+                    <div class="rp_page" t-ref="page"
+                         t-att-style="'width:' + paper.w + 'mm;height:' + paper.h + 'mm;transform:scale(' + zoom + ');'"
+                         t-on-pointerdown="onPagePointerDown"
+                         t-on-dragover="onDragOver"
+                         t-on-drop="onDrop">
+                        <div class="rp_margins"
+                             t-att-style="'left:' + marginGuides.left + 'mm;top:' + marginGuides.top + 'mm;right:' + (paper.w - marginGuides.right) + 'mm;bottom:' + (paper.h - marginGuides.bottom) + 'mm;'"/>
+                        <t t-foreach="state.guides" t-as="g" t-key="g_index">
+                            <div t-if="g.axis === 'x'" class="rp_guide rp_guide_v" t-att-style="'left:' + g.v + 'mm'"/>
+                            <div t-else="" class="rp_guide rp_guide_h" t-att-style="'top:' + g.v + 'mm'"/>
+                        </t>
+                        <t t-foreach="state.elements" t-as="el" t-key="el.id">
+                            <div t-att-class="'rp_el rp_el_' + el.type + (isSelected(el) ? ' rp_selected' : '') + (isHidden(el) ? ' rp_el_hidden' : '')"
+                                 t-att-style="elStyle(el)"
+                                 t-on-pointerdown="ev => this.onElementPointerDown(ev, el)">
+                                <span t-if="hasCondition(el)" class="rp_cond_badge"/>
+
+                                <t t-if="el.type === 'text'">
+                                    <span class="rp_pre" t-esc="designer.textFor(el)"/>
+                                    <span t-if="!el.content" class="rp_placeholder">Text — click, then type in the panel</span>
+                                </t>
+                                <t t-elif="el.type === 'field'">
+                                    <t t-set="live" t-value="liveValue(el)"/>
+                                    <span t-if="el.field"
+                                          t-att-class="live ? 'rp_value' : 'rp_field'"
+                                          t-att-title="el.field"
+                                          t-esc="live || el.field"/>
+                                    <span t-else="" class="rp_placeholder">Drag a field here…</span>
+                                </t>
+                                <t t-elif="el.type === 'table'">
+                                    <table class="rp_table_preview" t-att-style="'font-size:inherit'">
+                                        <thead>
+                                            <tr>
+                                                <th t-if="!el.columns || !el.columns.length" colspan="2">Table — add columns in Properties</th>
+                                                <th t-foreach="el.columns || []" t-as="col" t-key="col_index"
+                                                    class="position-relative" t-att-style="colStyle(el, col)">
+                                                    <t t-esc="designer.textFor(col, 'label') || col.field || 'Column'"/>
+                                                    <span t-if="isSelected(el) and col_index &lt; el.columns.length - 1"
+                                                          class="rp_col_resize" title="Drag to change the column width"
+                                                          t-on-pointerdown="ev => this.onColumnResizeDown(ev, el, col_index)"/>
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-foreach="sampleRows(el)" t-as="row" t-key="row_index">
+                                                <t t-if="row.kind">
+                                                    <td t-att-colspan="(el.columns || []).length || 1"
+                                                        t-att-class="'rp_tbl_' + row.kind" t-esc="row.text"/>
+                                                </t>
+                                                <t t-else="">
+                                                    <td t-foreach="row" t-as="cell" t-key="cell_index"
+                                                        t-att-style="'text-align:' + ((el.columns[cell_index] || {}).align || 'left')"
+                                                        t-esc="cell"/>
+                                                </t>
+                                            </tr>
+                                            <tr t-foreach="fillerRows(el)" t-as="r" t-key="r">
+                                                <td t-foreach="el.columns || [1]" t-as="col" t-key="col_index">&#160;</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    <span t-if="el.flow !== false and el.source" class="rp_flow_badge"
+                                          title="Continues on the next pages when the rows do not fit; elements below the table move down with it">
+                                        <i class="fa fa-level-down"/> continues
+                                    </span>
+                                </t>
+                                <t t-elif="el.type === 'image'">
+                                    <img t-if="el.image &amp;&amp; el.image.data" class="rp_img" t-att-src="el.image.data" alt=""/>
+                                    <span t-else="" class="rp_placeholder"><i class="fa fa-image me-1"/>Upload image in Properties</span>
+                                </t>
+                                <t t-elif="el.type === 'barcode' or el.type === 'qrcode'">
+                                    <img class="rp_img" t-att-src="barcodeSrc(el)" alt=""/>
+                                </t>
+                                <t t-elif="el.type === 'signature'">
+                                    <div class="rp_sig">
+                                        <div class="rp_sig_line"/>
+                                        <div class="rp_sig_label" t-esc="designer.textFor(el) || 'Signature'"/>
+                                    </div>
+                                </t>
+                                <t t-elif="el.type === 'header'">
+                                    <div class="rp_header_band">
+                                        <div class="rp_header_lines">
+                                            <div t-esc="companyField('name') || 'Company Name'"/>
+                                            <div t-esc="companyField('phone') || 'Phone'"/>
+                                            <div t-esc="companyField('email') || 'Email'"/>
+                                            <div t-esc="addressLine() || 'Street'"/>
+                                            <div t-if="el.style.showVat" t-esc="(designer.state.vatLabel || 'VAT') + ': ' + (companyField('vat') || 'BE0123456789')"/>
+                                        </div>
+                                        <div class="rp_header_logo">
+                                            <img t-if="companyField('name')" t-att-src="logoSrc()" alt="logo"/>
+                                            <t t-else="">Company Logo</t>
+                                        </div>
+                                    </div>
+                                </t>
+                                <t t-elif="el.type === 'footer'">
+                                    <div class="rp_footer_band">
+                                        <t t-esc="designer.textFor(el) ? designer.textFor(el) + ' — ' : ''"/>
+                                        <t t-esc="el.style.showCompany !== false ? companyField('name') : ''"/>
+                                        <t t-if="el.style.showPage !== false"> — Page 1 / 1</t>
+                                    </div>
+                                </t>
+                                <t t-elif="el.type === 'page_number'">
+                                    <div class="rp_pagenum">1 / 1</div>
+                                </t>
+                                <t t-elif="el.type === 'companylogo'">
+                                    <img t-if="companyField('name')" class="rp_img" t-att-src="logoSrc()" alt="logo"/>
+                                    <span t-else="" class="rp_placeholder">Logo</span>
+                                </t>
+                                <t t-elif="el.type === 'companyinfo'">
+                                    <div class="rp_cinfo">
+                                        <div t-esc="companyField('name')"/>
+                                        <div t-esc="addressLine()"/>
+                                        <div t-esc="companyField('phone')"/>
+                                        <div t-esc="companyField('email')"/>
+                                    </div>
+                                </t>
+                                <t t-elif="el.type === 'taxtotals'">
+                                    <table class="rp_totals_preview">
+                                        <t t-if="totalsRows(el).length">
+                                            <tr t-foreach="totalsRows(el)" t-as="row" t-key="row_index"
+                                                t-att-style="totalsRowStyle(el, row)">
+                                                <td t-esc="row[1]"/><td class="text-end text-nowrap" t-esc="row[2]"/>
+                                            </tr>
+                                        </t>
+                                        <t t-else="">
+                                            <tr><td>Untaxed Amount</td><td class="text-end">100.00</td></tr>
+                                            <tr><td>Tax 21%</td><td class="text-end">21.00</td></tr>
+                                            <tr t-att-style="totalsRowStyle(el, ['total'])">
+                                                <td t-esc="designer.textFor((el.labels || {}).total || {}) || 'Total'"/>
+                                                <td class="text-end">121.00</td>
+                                            </tr>
+                                        </t>
+                                    </table>
+                                </t>
+                                <t t-elif="el.type === 'paymentqr'">
+                                    <img t-if="paymentQrSrc(el)" class="rp_img" t-att-src="paymentQrSrc(el)" alt=""/>
+                                    <div t-else="" class="rp_placeholder rp_qr_placeholder">
+                                        <i class="fa fa-qrcode fa-2x d-block"/>Payment QR (invoices)
+                                    </div>
+                                </t>
+                                <t t-elif="el.type === 'pagebreak'">
+                                    <div class="rp_pagebreak"><i class="fa fa-level-down me-1"/>Page Break — content below prints on the next sheet</div>
+                                </t>
+                            </div>
+                        </t>
+                        <!-- empty-state guidance (drop still lands on the page: pointer-events none) -->
+                        <div t-if="isEmpty" class="rp_emptystate">
+                            <div class="rp_es_card">
+                                <div class="rp_es_title">Design your report</div>
+                                <div class="rp_es_step"><span class="rp_es_num">1</span><span>Pick the <b>Model</b>, then drag fields from the left — or double-click one.</span></div>
+                                <div class="rp_es_step"><span class="rp_es_num">2</span><span>Add text, shapes, tables and codes with the <b>Components</b> on the right.</span></div>
+                                <div class="rp_es_step"><span class="rp_es_num">3</span><span><b>Save</b> — the report appears in the model's <b>Print</b> menu.</span></div>
+                                <div class="rp_es_hint"><i class="fa fa-lightbulb-o me-1"/>Start from a template to get a finished layout in one click.</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- selection handles (outside the scaled page) -->
+                    <t t-if="selectedEl">
+                        <t t-foreach="handleDirs" t-as="dir" t-key="dir">
+                            <div t-att-class="'rp_handle rp_handle_' + dir"
+                                 t-att-style="handleStyle(selectedEl, dir)"
+                                 t-on-pointerdown="ev => this.onHandlePointerDown(ev, selectedEl, dir)"/>
+                        </t>
+                    </t>
+                </div>
+            </div>
+        </div>
+    </div>
+</t>
+
+<t t-name="ow_report_designer.FieldTree">
+    <div class="rp_fieldtree d-flex flex-column h-100">
+        <div class="px-2 pb-1">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text"><i class="fa fa-search"/></span>
+                <input class="form-control" placeholder="Search fields…" title="Filter fields"
+                       t-on-input="onSearchInput"/>
+            </div>
+            <div class="rp_tree_hint"><i class="fa fa-arrows-alt me-1"/>drag onto the page · double-click to insert</div>
+        </div>
+        <div class="rp_fieldtree_scroll flex-grow-1 overflow-auto px-1 pb-2">
+            <div t-if="state.loading" class="text-center text-muted py-3">
+                <i class="fa fa-circle-o-notch fa-spin me-1"/>Loading fields…
+            </div>
+            <t t-foreach="state.sections" t-as="section" t-key="section.name">
+                <div class="rp_section_head" t-esc="section.name"/>
+                <t t-call="ow_report_designer.FieldRows">
+                    <t t-set="fields" t-value="section.fields"/>
+                    <t t-set="depth" t-value="0"/>
+                </t>
+            </t>
+        </div>
+    </div>
+</t>
+
+<t t-name="ow_report_designer.FieldRows">
+    <t t-foreach="fields" t-as="field" t-key="field.path">
+        <div class="rp_field_row" t-att-style="'padding-left:' + (6 + depth * 12) + 'px'"
+             draggable="true"
+             t-att-title="field.path + ' · ' + field.type + ' — double-click or drag to place'"
+             t-on-dragstart="ev => this.onDragStart(ev, field)"
+             t-on-dblclick="() => this.onDblClick(field)">
+            <span class="rp_chevron" t-on-click.stop="() => this.toggle(field)">
+                <i t-att-class="'fa ' + (field.expandable
+                    ? (state.expanded[field.path] ? 'fa-caret-down' : 'fa-caret-right')
+                    : '')"/>
+            </span>
+            <i t-att-class="(icons[field.type] || 'fa fa-question') + ' rp_ftype me-1'"/>
+            <span class="rp_field_label text-truncate" t-esc="field.string"/>
+            <span class="rp_field_type" t-esc="field.type"/>
+        </div>
+        <t t-if="state.expanded[field.path]">
+            <t t-foreach="childrenOf(field.path)" t-as="csection" t-key="csection.name">
+                <div class="rp_section_head" t-att-style="'padding-left:' + (18 + depth * 12) + 'px'"
+                     t-esc="csection.name"/>
+                <t t-call="ow_report_designer.FieldRows">
+                    <t t-set="fields" t-value="csection.fields"/>
+                    <t t-set="depth" t-value="depth + 1"/>
+                </t>
+            </t>
+        </t>
+    </t>
+</t>
+
+<t t-name="ow_report_designer.PropertiesPanel">
+    <div class="rp_props h-100 overflow-auto" t-on-input.capture="snapshotOnce" t-on-change.capture="snapshotOnce">
+        <t t-if="!el">
+            <div class="rp_panel_body text-muted small p-3">Select an element to edit its properties.</div>
+        </t>
+        <t t-else="">
+            <div class="rp_props_head">
+                <div class="rp_eltype"><i class="fa fa-magic me-1"/><b t-esc="typeLabel"/></div>
+                <div class="rp_arrange" role="group" aria-label="Arrange">
+                    <button class="btn rp_abtn" t-on-click="duplicate" title="Duplicate (Ctrl+D)"><i class="fa fa-copy"/></button>
+                    <button class="btn rp_abtn" t-on-click="bringToFront" title="Bring to front"><i class="fa fa-angle-double-up"/></button>
+                    <button class="btn rp_abtn" t-on-click="sendToBack" title="Send to back"><i class="fa fa-angle-double-down"/></button>
+                </div>
+            </div>
+
+            <div class="px-2 pb-3">
+                <t t-set="showText" t-value="el.type !== 'pagebreak' and el.type !== 'paymentqr' and el.type !== 'line' and el.type !== 'rectangle' and el.type !== 'circle'"/>
+
+                <div class="rp_prop_sec">Content</div>
+                <t t-if="el.type === 'field'">
+                    <label class="rp_label">Field</label>
+                    <input class="form-control form-control-sm mb-2" list="rp_field_list"
+                           title="Type or pick a model field, e.g. partner_id.name"
+                           t-att-value="el.field || ''"
+                           t-on-change="ev => this.set('field', ev.target.value)"/>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rp_fld_dateonly"
+                               t-att-checked="!!el.dateOnly"
+                               t-on-change="ev => this.set('dateOnly', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_fld_dateonly"
+                               title="For date-time fields: print only the date">Date without time</label>
+                    </div>
+                    <div class="row g-1 mb-2">
+                        <div class="col-4">
+                            <label class="rp_label">Prefix</label>
+                            <input class="form-control form-control-sm rp_fld_prefix" t-att-value="el.prefix || ''"
+                                   title="Printed before the value (not when the value is empty)"
+                                   t-on-change="ev => this.setLive('prefix', ev.target.value)"/>
+                        </div>
+                        <div class="col-4">
+                            <label class="rp_label">Suffix</label>
+                            <input class="form-control form-control-sm rp_fld_suffix" t-att-value="el.suffix || ''"
+                                   title="Printed after the value (not when the value is empty)"
+                                   t-on-change="ev => this.setLive('suffix', ev.target.value)"/>
+                        </div>
+                        <div class="col-4">
+                            <label class="rp_label">Decimals</label>
+                            <input class="form-control form-control-sm rp_fld_decimals" type="number" min="0" max="6"
+                                   placeholder="auto" title="Number of decimals of numbers and amounts (empty: the field's own)"
+                                   t-att-value="el.decimals === undefined or el.decimals === null or el.decimals === '' ? '' : el.decimals"
+                                   t-on-change="ev => this.setLive('decimals', ev.target.value === '' ? null : parseInt(ev.target.value))"/>
+                        </div>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rp_fld_hideempty"
+                               t-att-checked="!!el.hideEmpty"
+                               t-on-change="ev => this.setLive('hideEmpty', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_fld_hideempty"
+                               title="Do not print this element when the field has no value">Hide when empty</label>
+                    </div>
+                </t>
+                <t t-if="el.type === 'text'">
+                    <label class="rp_label">Content</label>
+                    <div class="rp_tr_wrap mb-2">
+                        <textarea class="form-control form-control-sm" rows="3"
+                                  t-att-value="el.content || ''"
+                                  t-on-input="ev => this.set('content', ev.target.value)"/>
+                        <TranslateButton designer="designer" target="el" attr="'content'" title="'Translate text'" multiline="true"/>
+                    </div>
+                </t>
+                <t t-if="el.type === 'signature'">
+                    <label class="rp_label">Label</label>
+                    <div class="rp_tr_wrap mb-2">
+                        <input class="form-control form-control-sm"
+                               t-att-value="el.content || ''"
+                               t-on-input="ev => this.set('content', ev.target.value)"/>
+                        <TranslateButton designer="designer" target="el" attr="'content'" title="'Translate label'"/>
+                    </div>
+                    <label class="rp_label">Signature Image Field (optional)</label>
+                    <input class="form-control form-control-sm mb-2" list="rp_field_list"
+                           t-att-value="el.imageField || ''"
+                           t-on-change="ev => this.set('imageField', ev.target.value)"/>
+                </t>
+                <t t-if="el.type === 'barcode'">
+                    <label class="rp_label">Symbology</label>
+                    <select class="form-control form-control-sm mb-2"
+                            t-on-change="ev => this.set('symbology', ev.target.value)">
+                        <t t-foreach="symbolologies" t-as="s" t-key="s[0]">
+                            <option t-att-value="s[0]" t-att-selected="el.symbology === s[0] ? true : undefined"
+                                    t-esc="s[1]"/>
+                        </t>
+                    </select>
+                </t>
+                <t t-if="el.type === 'barcode' or el.type === 'qrcode'">
+                    <label class="rp_label">Static Value</label>
+                    <input class="form-control form-control-sm mb-2"
+                           t-att-value="el.value || ''"
+                           t-on-input="ev => this.set('value', ev.target.value)"/>
+                    <label class="rp_label">or Field (overrides static value)</label>
+                    <input class="form-control form-control-sm mb-2" list="rp_field_list"
+                           t-att-value="el.field || ''"
+                           t-on-change="ev => this.set('field', ev.target.value)"/>
+                </t>
+                <t t-if="el.type === 'page_number'">
+                    <label class="rp_label">Format</label>
+                    <select class="form-control form-control-sm mb-2"
+                            t-on-change="ev => this.setStyle('format', ev.target.value)">
+                        <t t-foreach="pageNumberFormats" t-as="f" t-key="f[0]">
+                            <option t-att-value="f[0]"
+                                    t-att-selected="(el.style.format || 'page_of') === f[0] ? true : undefined"
+                                    t-esc="f[1]"/>
+                        </t>
+                    </select>
+                </t>
+                <t t-if="el.type === 'header'">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="rp_hdr_logo"
+                               t-att-checked="el.style.logo !== false"
+                               t-on-change="ev => this.setStyle('logo', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_hdr_logo">Show logo</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rp_hdr_logo_left"
+                               t-att-checked="!!el.style.logoLeft"
+                               t-on-change="ev => this.setStyle('logoLeft', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_hdr_logo_left">Logo on the left</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rp_hdr_vat"
+                               t-att-checked="!!el.style.showVat"
+                               t-on-change="ev => this.setStyle('showVat', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_hdr_vat">Show company VAT number</label>
+                    </div>
+                </t>
+                <t t-if="el.type === 'footer'">
+                    <label class="rp_label">Content</label>
+                    <div class="rp_tr_wrap mb-2">
+                        <input class="form-control form-control-sm"
+                               t-att-value="el.content || ''"
+                               t-on-input="ev => this.set('content', ev.target.value)"/>
+                        <TranslateButton designer="designer" target="el" attr="'content'" title="'Translate footer text'"/>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="rp_ftr_page"
+                               t-att-checked="el.style.showPage !== false"
+                               t-on-change="ev => this.setStyle('showPage', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_ftr_page">Show page number</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rp_ftr_comp"
+                               t-att-checked="el.style.showCompany !== false"
+                               t-on-change="ev => this.setStyle('showCompany', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_ftr_comp">Show company name</label>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="rp_ftr_line"
+                                   t-att-checked="!!el.style.topLine"
+                                   t-on-change="ev => this.setStyle('topLine', ev.target.checked)"/>
+                            <label class="form-check-label" for="rp_ftr_line"
+                                   title="A rule along the top of the footer, repeated on every page">Line above footer</label>
+                        </div>
+                        <input t-if="el.style.topLine" type="color"
+                               class="form-control form-control-sm form-control-color"
+                               title="Line colour"
+                               t-att-value="el.style.topLineColor || el.style.color || '#666666'"
+                               t-on-input="ev => this.setStyle('topLineColor', ev.target.value)"/>
+                    </div>
+                </t>
+                <t t-if="el.type === 'image'">
+                    <label class="rp_label">Source</label>
+                    <div class="btn-group btn-group-sm w-100 mb-2 d-flex">
+                        <input type="radio" class="btn-check" name="rp_img_kind" id="rp_img_static"
+                               value="static"
+                               t-att-checked="!el.image || el.image.kind !== 'field'"
+                               t-on-change="() => this.set('image', { kind: 'static', data: (el.image &amp;&amp; el.image.data) || '' })"/>
+                        <label class="btn btn-outline-secondary flex-fill" for="rp_img_static">Static</label>
+                        <input type="radio" class="btn-check" name="rp_img_kind" id="rp_img_field"
+                               value="field"
+                               t-att-checked="!!(el.image &amp;&amp; el.image.kind === 'field')"
+                               t-on-change="() => this.set('image', Object.assign({}, el.image, { kind: 'field', field: (el.image &amp;&amp; el.image.field) || '' }))"/>
+                        <label class="btn btn-outline-secondary flex-fill" for="rp_img_field">Field</label>
+                    </div>
+                    <t t-if="!el.image || el.image.kind !== 'field'">
+                        <label class="rp_label">Image File</label>
+                        <input type="file" accept="image/*" class="form-control form-control-sm mb-2"
+                               t-on-change="onFileChanged"/>
+                        <img t-if="el.image &amp;&amp; el.image.data" class="rp_thumb mb-2" t-att-src="el.image.data" alt=""/>
+                    </t>
+                    <t t-else="">
+                        <label class="rp_label">Binary Field</label>
+                        <input class="form-control form-control-sm mb-2" list="rp_field_list"
+                               t-att-value="(el.image &amp;&amp; el.image.field) || ''"
+                               t-on-change="ev => this.set('image', { kind: 'field', field: ev.target.value })"/>
+                    </t>
+                </t>
+                <t t-if="el.type === 'table'">
+                    <label class="rp_label">Data Source (one2many / many2many)</label>
+                    <input class="form-control form-control-sm mb-2" list="rp_source_list"
+                           t-att-value="el.source || ''"
+                           t-on-change="ev => this.set('source', ev.target.value)"/>
+                    <label class="rp_label d-flex justify-content-between align-items-center">
+                        Columns
+                        <button class="btn btn-sm rp_addbtn py-0" t-on-click="addColumn" title="Add column">
+                            <i class="fa fa-plus"/>
+                        </button>
+                    </label>
+                    <div class="rp_col_editor">
+                        <t t-foreach="el.columns || []" t-as="col" t-key="col_index">
+                            <div class="rp_col_row">
+                                <input class="form-control form-control-sm" list="rp_field_list" placeholder="field"
+                                       t-att-value="col.field || ''"
+                                       t-on-change="ev => col.field = ev.target.value"/>
+                                <div class="rp_tr_wrap">
+                                    <input class="form-control form-control-sm" placeholder="Label"
+                                           t-att-value="col.label || ''"
+                                           t-on-change="ev => col.label = ev.target.value"/>
+                                    <TranslateButton designer="designer" target="col" attr="'label'" title="'Translate column label'"/>
+                                </div>
+                            </div>
+                            <div class="rp_col_row mt-1">
+                                <input class="form-control form-control-sm" type="number" min="0" max="100" placeholder="%"
+                                       title="Width %" t-att-value="col.width || ''"
+                                       t-on-change="ev => col.width = parseFloat(ev.target.value) || 0"/>
+                                <select class="form-select form-select-sm"
+                                        t-on-change="ev => col.align = ev.target.value">
+                                    <option value="left" t-att-selected="(col.align || 'left') === 'left' ? true : undefined">Left</option>
+                                    <option value="center" t-att-selected="col.align === 'center' ? true : undefined">Center</option>
+                                    <option value="right" t-att-selected="col.align === 'right' ? true : undefined">Right</option>
+                                </select>
+                                <button class="btn btn-sm rp_colx" t-on-click="() => this.removeColumn(col_index)"
+                                        title="Remove column"><i class="fa fa-times"/></button>
+                            </div>
+                        </t>
+                    </div>
+                    <datalist id="rp_source_list">
+                        <t t-foreach="sourceOptions" t-as="f" t-key="f.path">
+                            <option t-att-value="f.path" t-att-label="f.string"/>
+                        </t>
+                    </datalist>
+                    <div class="form-check mb-1">
+                        <input class="form-check-input" type="checkbox" id="rp_tbl_flow"
+                               t-att-checked="el.flow !== false"
+                               t-on-change="ev => { this.designer.commit(); this.set('flow', ev.target.checked); }"/>
+                        <label class="form-check-label" for="rp_tbl_flow">Continue on next pages</label>
+                    </div>
+                    <div class="small text-muted mb-2">
+                        Long tables run over as many pages as needed (header row repeated);
+                        elements below the table move down with it.
+                    </div>
+                    <label class="rp_label">Rows (preview)</label>
+                    <input class="form-control form-control-sm mb-2" type="number" min="1" max="40"
+                           t-att-value="el.rows || 4"
+                           t-on-change="ev => this.set('rows', parseInt(ev.target.value, 10) || 4)"/>
+                </t>
+                <t t-if="el.type === 'rectangle' or el.type === 'circle'">
+                    <div class="row g-1 mb-2 align-items-center">
+                        <div class="col-6"><label class="rp_label mb-0">Fill</label></div>
+                        <div class="col-6">
+                            <input type="color" class="form-control form-control-sm form-control-color"
+                                   t-att-value="el.style.fill || '#ffffff'"
+                                   t-on-input="ev => this.setStyle('fill', ev.target.value)"/>
+                        </div>
+                        <div class="col-6"><label class="rp_label mb-0">Border Color</label></div>
+                        <div class="col-6">
+                            <input type="color" class="form-control form-control-sm form-control-color"
+                                   t-att-value="el.style.borderColor || '#000000'"
+                                   t-on-input="ev => this.setStyle('borderColor', ev.target.value)"/>
+                        </div>
+                        <div class="col-6"><label class="rp_label mb-0">Border (px)</label></div>
+                        <div class="col-6">
+                            <input class="form-control form-control-sm" type="number" min="0" step="0.5"
+                                   t-att-value="el.style.borderWidth || 1"
+                                   t-on-change="ev => this.setStyleNum('borderWidth', ev)"/>
+                        </div>
+                    </div>
+                </t>
+                <t t-if="el.type === 'line'">
+                    <div class="row g-1 mb-2 align-items-center">
+                        <div class="col-6"><label class="rp_label mb-0">Thickness (mm)</label></div>
+                        <div class="col-6">
+                            <input class="form-control form-control-sm" type="number" min="0.1" step="0.05"
+                                   t-att-value="el.style.thicknessMm || 0.35"
+                                   t-on-change="ev => this.setStyleNum('thicknessMm', ev)"/>
+                        </div>
+                    </div>
+                </t>
+
+                <t t-if="el.type === 'taxtotals'">
+                    <div class="rp_hint mb-2">Odoo's own totals: untaxed amount, the tax per rate, total and (invoices) the amount still due.
+                        For sales / purchase orders and invoices.</div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="rp_tt_total"
+                               t-att-checked="el.style.showTotal !== false"
+                               t-on-change="ev => this.setStyleLive('showTotal', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_tt_total">Show total</label>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="rp_tt_due"
+                               t-att-checked="el.style.showDue !== false"
+                               t-on-change="ev => this.setStyleLive('showDue', ev.target.checked)"/>
+                        <label class="form-check-label" for="rp_tt_due">Show amount due (invoices, when partly paid)</label>
+                    </div>
+                    <div class="row g-1 mb-2 align-items-center">
+                        <div class="col-6"><label class="rp_label mb-0">Total background</label></div>
+                        <div class="col-6">
+                            <input type="color" class="form-control form-control-sm form-control-color"
+                                   t-att-value="el.style.totalFill || '#ffffff'"
+                                   t-on-input="ev => this.setStyleLive('totalFill', ev.target.value)"/>
+                        </div>
+                        <div class="col-6"><label class="rp_label mb-0">Total text</label></div>
+                        <div class="col-6">
+                            <input type="color" class="form-control form-control-sm form-control-color"
+                                   t-att-value="el.style.totalColor || el.style.color || '#000000'"
+                                   t-on-input="ev => this.setStyleLive('totalColor', ev.target.value)"/>
+                        </div>
+                    </div>
+                    <t t-foreach="totalsLabels" t-as="lab" t-key="lab[0]">
+                        <label class="rp_label" t-esc="'Label: ' + lab[1]"/>
+                        <div class="rp_tr_wrap mb-2">
+                            <input class="form-control form-control-sm" t-att-placeholder="lab[1]"
+                                   t-att-value="(el.labels and el.labels[lab[0]] and el.labels[lab[0]].content) || ''"
+                                   t-on-input="ev => this.setLabel(lab[0], ev.target.value)"/>
+                            <TranslateButton t-if="el.labels and el.labels[lab[0]]" designer="designer"
+                                             target="el.labels[lab[0]]" attr="'content'" title="'Translate label'"/>
+                        </div>
+                    </t>
+                </t>
+                <t t-if="el.type === 'paymentqr'">
+                    <div class="rp_hint mb-2">The payment QR code Odoo prints on invoices (e.g. SEPA / EPC): shown when QR codes
+                        are enabled in the Accounting settings and the invoice has a bank account that supports them.</div>
+                </t>
+
+                <t t-if="hasVisibility">
+                    <div class="rp_prop_sec">Visibility</div>
+                    <label class="rp_label">Show only if</label>
+                    <input class="form-control form-control-sm mb-1 rp_cond_field" list="rp_field_list"
+                           placeholder="always (pick a field)"
+                           title="Print this element only when this field meets the condition"
+                           t-att-value="(el.visibleIf and el.visibleIf.field) || ''"
+                           t-on-change="ev => this.setCondition('field', ev.target.value.trim())"/>
+                    <div t-if="el.visibleIf and el.visibleIf.field" class="d-flex gap-1 mb-2">
+                        <select class="form-select form-select-sm rp_cond_op" style="max-width:45%"
+                                t-on-change="ev => this.setCondition('op', ev.target.value)">
+                            <t t-foreach="conditionOps" t-as="op" t-key="op[0]">
+                                <option t-att-value="op[0]" t-att-selected="(el.visibleIf.op || 'set') === op[0] ? true : undefined"
+                                        t-esc="op[1]"/>
+                            </t>
+                        </select>
+                        <input t-if="['eq', 'ne', 'gt', 'lt'].includes(el.visibleIf.op)" class="form-control form-control-sm rp_cond_value"
+                               placeholder="value" title="Text, number, date (YYYY-MM-DD) or selection key, e.g. out_refund"
+                               t-att-value="el.visibleIf.value || ''"
+                               t-on-change="ev => this.setCondition('value', ev.target.value)"/>
+                        <button class="btn btn-sm btn-light" title="Always show" t-on-click="() => this.setLive('visibleIf', null)">
+                            <i class="fa fa-times"/>
+                        </button>
+                    </div>
+                </t>
+
+                <div class="rp_prop_sec">Layout <span class="rp_sec_hint">arrows nudge · shift = 10 mm</span></div>
+                <div class="row g-1 mb-2 align-items-center">
+                    <div class="col-5"><label class="rp_label mb-0">Position X</label></div>
+                    <div class="col-7">
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" type="number" step="0.5"
+                                   t-att-value="el.x" t-on-change="ev => this.setNum('x', ev)"/>
+                            <span class="input-group-text">mm</span>
+                        </div>
+                    </div>
+                    <div class="col-5"><label class="rp_label mb-0">Position Y</label></div>
+                    <div class="col-7">
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" type="number" step="0.5"
+                                   t-att-value="el.y" t-on-change="ev => this.setNum('y', ev)"/>
+                            <span class="input-group-text">mm</span>
+                        </div>
+                    </div>
+                    <div class="col-5"><label class="rp_label mb-0">Width</label></div>
+                    <div class="col-7">
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" type="number" step="0.5" min="2"
+                                   t-att-value="el.w" t-on-change="ev => this.setNum('w', ev)"/>
+                            <span class="input-group-text">mm</span>
+                        </div>
+                    </div>
+                    <div class="col-5"><label class="rp_label mb-0">Height</label></div>
+                    <div class="col-7">
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" type="number" step="0.5" min="2"
+                                   t-att-value="el.h" t-on-change="ev => this.setNum('h', ev)"/>
+                            <span class="input-group-text">mm</span>
+                        </div>
+                    </div>
+                </div>
+
+                <t t-if="showText">
+                    <div class="rp_prop_sec">Typography</div>
+                    <div class="row g-1 mb-1 align-items-center">
+                        <div class="col-5"><label class="rp_label mb-0">Font Size</label></div>
+                        <div class="col-7">
+                            <div class="input-group input-group-sm">
+                                <input class="form-control" type="number" min="4" max="72"
+                                       t-att-value="el.style.fontSize || 11"
+                                       t-on-change="ev => this.setStyleNum('fontSize', ev)"/>
+                                <span class="input-group-text">pt</span>
+                            </div>
+                        </div>
+                        <div class="col-5"><label class="rp_label mb-0">Color</label></div>
+                        <div class="col-7">
+                            <input type="color" class="form-control form-control-sm form-control-color"
+                                   t-att-value="el.style.color || '#000000'"
+                                   t-on-input="ev => this.setStyle('color', ev.target.value)"/>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 mb-3 flex-wrap">
+                        <div class="btn-group btn-group-sm rp_seg" role="group">
+                            <button class="btn" t-att-class="el.style.bold ? 'active' : ''"
+                                    t-on-click="() => this.toggleStyle('bold')" title="Bold (Ctrl+B — while selected)"><b>B</b></button>
+                            <button class="btn" t-att-class="el.style.italic ? 'active' : ''"
+                                    t-on-click="() => this.toggleStyle('italic')" title="Italic"><i>I</i></button>
+                            <button class="btn" t-att-class="el.style.underline ? 'active' : ''"
+                                    t-on-click="() => this.toggleStyle('underline')" title="Underline"><u>U</u></button>
+                            <button class="btn rp_upper_btn" t-att-class="el.style.uppercase ? 'active' : ''"
+                                    t-on-click="() => this.toggleStyle('uppercase')" title="Capitals (UPPERCASE)">AA</button>
+                        </div>
+                        <div class="btn-group btn-group-sm rp_seg ms-1" role="group">
+                            <button class="btn" t-att-class="(el.style.align || 'left') === 'left' ? 'active' : ''"
+                                    t-on-click="() => { this.snapshotOnce(); this.setStyle('align', 'left'); }" title="Align text left">
+                                <i class="fa fa-align-left"/>
+                            </button>
+                            <button class="btn" t-att-class="el.style.align === 'center' ? 'active' : ''"
+                                    t-on-click="() => { this.snapshotOnce(); this.setStyle('align', 'center'); }" title="Center text">
+                                <i class="fa fa-align-center"/>
+                            </button>
+                            <button class="btn" t-att-class="el.style.align === 'right' ? 'active' : ''"
+                                    t-on-click="() => { this.snapshotOnce(); this.setStyle('align', 'right'); }" title="Align text right">
+                                <i class="fa fa-align-right"/>
+                            </button>
+                        </div>
+                    </div>
+                </t>
+
+                <button class="btn rp_pbtn w-100 mb-2" t-on-click="apply" title="Apply the panel changes to the element">
+                    <i class="fa fa-check me-1"/>Apply
+                </button>
+                <button class="btn rp_delbtn w-100 mb-2" t-on-click="remove" title="Delete this element (Del)">
+                    <i class="fa fa-trash me-1"/>Delete element
+                </button>
+            </div>
+        </t>
+    </div>
+</t>
+
+<t t-name="ow_report_designer.TranslateButton">
+    <button t-if="visible" type="button" class="btn rp_tr_btn" t-att-class="count ? 'rp_tr_has' : ''"
+            t-att-title="tooltip" t-on-click.prevent="onClick">
+        <t t-esc="lang"/><span t-if="count" class="rp_tr_dot"/>
+    </button>
+</t>
+
+<t t-name="ow_report_designer.TranslateDialog">
+    <Dialog title="props.title" size="'md'">
+        <div class="rp_tr_dialog">
+            <div class="mb-3">
+                <label class="form-label fw-bold">Default text</label>
+                <div class="small text-muted mb-1">Printed for every language without its own translation.</div>
+                <textarea t-if="props.multiline" class="form-control" rows="3" t-model="state.defaultValue"/>
+                <input t-else="" class="form-control" t-model="state.defaultValue"/>
+            </div>
+            <t t-foreach="props.languages" t-as="lng" t-key="lng[0]">
+                <div class="mb-2">
+                    <label class="form-label mb-1"><t t-esc="lng[1]"/> <span class="text-muted small" t-esc="lng[0]"/></label>
+                    <textarea t-if="props.multiline" class="form-control" rows="2"
+                              t-att-placeholder="state.defaultValue" t-att-value="state.values[lng[0]]"
+                              t-on-input="ev => this.setValue(lng[0], ev.target.value)"/>
+                    <input t-else="" class="form-control"
+                           t-att-placeholder="state.defaultValue" t-att-value="state.values[lng[0]]"
+                           t-on-input="ev => this.setValue(lng[0], ev.target.value)"/>
+                </div>
+            </t>
+        </div>
+        <t t-set-slot="footer">
+            <button class="btn btn-primary rp_pbtn" t-on-click="save">Save</button>
+            <button class="btn btn-secondary" t-on-click="props.close">Cancel</button>
+        </t>
+    </Dialog>
+</t>
+
+<t t-name="ow_report_designer.HistoryDialog">
+    <Dialog title="'Version history'" size="'md'">
+        <p class="text-muted small">Every Save stores a version (the last 30 are kept). Restoring loads it into the
+            designer; it is saved only when you click Save.</p>
+        <div t-if="state.versions === null" class="text-muted"><i class="fa fa-spinner fa-spin me-1"/>Loading…</div>
+        <div t-elif="!state.versions.length" class="text-muted">No saved versions yet.</div>
+        <table t-else="" class="table table-sm align-middle rp_hist_table">
+            <tbody>
+                <tr t-foreach="state.versions" t-as="v" t-key="v.id">
+                    <td t-esc="formatDate(v.date)"/>
+                    <td class="text-muted" t-esc="v.user"/>
+                    <td class="text-muted" t-esc="v.name"/>
+                    <td class="text-end">
+                        <button class="btn btn-sm btn-secondary rp_restore_btn" t-on-click="() => this.restore(v)">Restore</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <t t-set-slot="footer">
+            <button class="btn btn-secondary" t-on-click="props.close">Close</button>
+        </t>
+    </Dialog>
+</t>
+
+<t t-name="ow_report_designer.SaveAsTemplateDialog">
+    <Dialog title="'Save as template'" size="'md'">
+        <div class="mb-3">
+            <label class="form-label">Template name</label>
+            <input class="form-control" t-model="state.name" data-hotkey="q"/>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Description (optional)</label>
+            <textarea class="form-control" rows="3" t-model="state.description"/>
+        </div>
+        <p class="small text-muted mb-0">
+            The template can be reused to start new reports and it is also added to the
+            <b>Print</b> menu of the records of this model, so any user can print it from
+            the app (for example Sales &gt; Quotations / Orders &gt; Print).
+        </p>
+        <t t-set-slot="footer">
+            <button class="btn btn-primary rp_pbtn" t-on-click="confirm" t-att-disabled="state.busy">Save</button>
+            <button class="btn btn-secondary" t-on-click="props.close">Cancel</button>
+        </t>
+    </Dialog>
+</t>
+
+</templates>

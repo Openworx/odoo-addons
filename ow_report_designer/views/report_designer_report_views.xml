@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_report_designer_report_list" model="ir.ui.view">
+        <field name="name">report.designer.report.list</field>
+        <field name="model">report.designer.report</field>
+        <field name="arch" type="xml">
+            <list string="Reports" create="false" multi_edit="0">
+                <header>
+                    <button name="action_new_designer" string="New Report" type="object"
+                            icon="fa-magic" class="btn-primary" display="always"/>
+                </header>
+                <field name="name"/>
+                <field name="model_id" widget="many2one"/>
+                <field name="report_type" optional="show"/>
+                <field name="paper_format" optional="hide"/>
+                <field name="is_template" string="Template" widget="boolean_toggle" readonly="not is_template"/>
+                <field name="user_id" optional="hide" widget="many2one_avatar_user"/>
+                <field name="active" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_report_designer_report_form" model="ir.ui.view">
+        <field name="name">report.designer.report.form</field>
+        <field name="model">report.designer.report</field>
+        <field name="arch" type="xml">
+            <form string="Report">
+                <header>
+                    <button name="action_open_designer" string="Open Designer" type="object"
+                            icon="fa-magic" class="btn-primary"/>
+                    <button name="action_print_directly" string="Print" type="object" icon="fa-print"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Report Name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Report Settings">
+                            <field name="model_id" options="{'no_open': True}"/>
+                            <field name="report_type"/>
+                            <field name="paper_format"/>
+                            <field name="active" invisible="1"/>
+                        </group>
+                        <group string="Options">
+                            <field name="is_template"/>
+                            <field name="user_id" widget="many2one_avatar_user"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="model_name" invisible="1"/>
+                            <field name="replaces_report_id" options="{'no_create': True, 'no_open': True}"
+                                   groups="ow_report_designer.group_report_designer_manager"/>
+                            <field name="report_action_id" readonly="1" groups="base.group_no_one"/>
+                        </group>
+                    </group>
+                    <group string="Description">
+                        <field name="description" nolabel="1" colspan="2"
+                               placeholder="What is this report for?"/>
+                    </group>
+                    <notebook groups="base.group_no_one">
+                        <page string="Design (JSON)" name="design">
+                            <field name="design" nolabel="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_report_designer_report_search" model="ir.ui.view">
+        <field name="name">report.designer.report.search</field>
+        <field name="model">report.designer.report</field>
+        <field name="arch" type="xml">
+            <search string="Reports">
+                <field name="name"/>
+                <field name="model_id"/>
+                <field name="user_id"/>
+                <filter string="My Reports" name="my_reports" domain="[('user_id','=',uid)]"/>
+                <separator/>
+                <filter string="Reports" name="reports_only" domain="[('is_template','=',False)]"/>
+                <filter string="Templates" name="templates_only" domain="[('is_template','=',True)]"/>
+                <separator/>
+                <filter string="Archived" name="inactive" domain="[('active','=',False)]"/>
+                <group>
+                    <filter string="Model" name="group_model" context="{'group_by':'model_id'}"/>
+                    <filter string="Type" name="group_type" context="{'group_by':'report_type'}"/>
+                    <filter string="Designer" name="group_user" context="{'group_by':'user_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_report_designer_report" model="ir.actions.act_window">
+        <field name="name">Reports</field>
+        <field name="res_model">report.designer.report</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_report_designer_report_search"/>
+        <field name="context">{'search_default_reports_only': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Design your first report
+            </p>
+            <p>
+                Click <b>New Report</b> to open the visual designer and drag &amp; drop
+                fields, text, images and tables on a real page — no QWeb, no XML.
+            </p>
+        </field>
+    </record>
+
+</odoo>

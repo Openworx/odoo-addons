@@ -1,0 +1,48 @@
+{
+  "id": "builtin_partner",
+  "name": "Contact Details Card",
+  "description": "Contact card: partner image, address block, contact details and a QR code of the partner name.",
+  "model": "res.partner",
+  "paper_format": "a4",
+  "design": {
+    "version": 1,
+    "settings": {
+      "report_type": "pdf",
+      "paper_format": "a4",
+      "margin_left": 15.0,
+      "margin_right": 15.0,
+      "margin_top": 22.0,
+      "margin_bottom": 16.0
+    },
+    "elements": [
+      {"id": "c1", "type": "header", "x": 0, "y": 0, "w": 210, "h": 22,
+       "style": {"fontSize": 9, "color": "#4d4d4d", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.35, "logo": true, "logoLeft": false}},
+      {"id": "c2", "type": "rectangle", "x": 15, "y": 30, "w": 180, "h": 90,
+       "style": {"fontSize": 11, "color": "#000000", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3, "fill": "#faf7fb", "borderColor": "#714b67", "borderWidth": 1}},
+      {"id": "c3", "type": "field", "x": 25, "y": 38, "w": 95, "h": 10, "field": "name",
+       "style": {"fontSize": 18, "color": "#2b0649", "bold": true, "italic": false, "underline": false, "align": "left", "lineHeight": 1.2}},
+      {"id": "c4", "type": "field", "x": 25, "y": 52, "w": 95, "h": 6, "field": "function",
+       "style": {"fontSize": 11, "color": "#714b67", "bold": false, "italic": true, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c5", "type": "field", "x": 25, "y": 62, "w": 95, "h": 6, "field": "parent_id.name",
+       "style": {"fontSize": 10, "color": "#333333", "bold": true, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c6", "type": "field", "x": 25, "y": 70, "w": 95, "h": 6, "field": "street",
+       "style": {"fontSize": 10, "color": "#333333", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c7", "type": "field", "x": 25, "y": 76, "w": 95, "h": 6, "field": "zip",
+       "style": {"fontSize": 10, "color": "#333333", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c8", "type": "field", "x": 38, "y": 76, "w": 82, "h": 6, "field": "city",
+       "style": {"fontSize": 10, "color": "#333333", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c9", "type": "field", "x": 25, "y": 82, "w": 95, "h": 6, "field": "country_id.name",
+       "style": {"fontSize": 10, "color": "#333333", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c10", "type": "field", "x": 25, "y": 92, "w": 95, "h": 6, "field": "phone",
+       "style": {"fontSize": 10, "color": "#000000", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c11", "type": "field", "x": 25, "y": 98, "w": 95, "h": 6, "field": "email",
+       "style": {"fontSize": 10, "color": "#0061d5", "bold": false, "italic": false, "underline": true, "align": "left", "lineHeight": 1.3}},
+      {"id": "c12", "type": "field", "x": 25, "y": 104, "w": 95, "h": 6, "field": "website",
+       "style": {"fontSize": 10, "color": "#0061d5", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c13", "type": "qrcode", "x": 145, "y": 45, "w": 35, "h": 35, "value": "contact", "field": "name",
+       "style": {"fontSize": 11, "color": "#000000", "bold": false, "italic": false, "underline": false, "align": "left", "lineHeight": 1.3}},
+      {"id": "c14", "type": "footer", "x": 15, "y": 281, "w": 180, "h": 12,
+       "style": {"fontSize": 8, "color": "#666666", "bold": false, "italic": false, "underline": false, "align": "center", "lineHeight": 1.3, "showPage": true, "showCompany": true}}
+    ]
+  }
+}

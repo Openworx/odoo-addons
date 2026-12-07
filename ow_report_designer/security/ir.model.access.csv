@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_report_designer_report_user,report.designer.report user,model_report_designer_report,group_report_designer_user,1,1,1,1
+access_report_designer_report_reader,report.designer.report reader,model_report_designer_report,base.group_user,1,0,0,0
+access_report_designer_manager,report.designer.report manager,model_report_designer_report,group_report_designer_manager,1,1,1,1
+access_ir_model_report_designer_user,ir.model report designer user,base.model_ir_model,group_report_designer_user,1,0,0,0
+access_report_designer_version_user,report.designer.version user,model_report_designer_version,group_report_designer_user,1,0,0,0
+access_report_designer_version_manager,report.designer.version manager,model_report_designer_version,group_report_designer_manager,1,0,0,1

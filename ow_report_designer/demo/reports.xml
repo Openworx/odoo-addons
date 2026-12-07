@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Ready-made demo designs (Sales Orders, Invoice, Customer, Product,
+        a two-page acknowledgement and a reusable Letter template).
+
+        Implemented as a function so the demo data is idempotent and skips
+        designs whose model/app is not installed. The designs themselves and
+        their print-menu actions live in models/demo_designs.py.
+    -->
+    <function model="report.designer.report" name="_load_demo_designs"/>
+</odoo>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+<data noupdate="0">
+
+    <record id="module_category_report_designer" model="ir.module.category">
+        <field name="name">Report Designer</field>
+        <field name="description">Access rights for the visual report designer.</field>
+        <field name="sequence">55</field>
+    </record>
+
+    <record id="privilege_report_designer" model="res.groups.privilege">
+        <field name="name">Report Designer</field>
+        <field name="category_id" ref="module_category_report_designer"/>
+        <field name="sequence">10</field>
+    </record>
+
+    <record id="group_report_designer_user" model="res.groups">
+        <field name="name">User</field>
+        <field name="privilege_id" ref="privilege_report_designer"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+        <field name="comment">Can create and design reports and print them.</field>
+    </record>
+
+    <record id="group_report_designer_manager" model="res.groups">
+        <field name="name">Manager</field>
+        <field name="privilege_id" ref="privilege_report_designer"/>
+        <field name="implied_ids" eval="[(4, ref('group_report_designer_user'))]"/>
+        <field name="user_ids" eval="[(4, ref('base.user_root')), (4, ref('base.user_admin'))]"/>
+        <field name="comment">Full access: manage templates and the print menu bindings of all users.</field>
+    </record>
+
+</data>
+
+<data noupdate="1">
+
+    <!-- Multi-company: reports of the user's companies only. -->
+    <record id="rule_report_designer_report_company" model="ir.rule">
+        <field name="name">Report Designer: multi-company</field>
+        <field name="model_id" ref="model_report_designer_report"/>
+        <field name="global" eval="True"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="rule_report_designer_version_company" model="ir.rule">
+        <field name="name">Report Designer versions: multi-company</field>
+        <field name="model_id" ref="model_report_designer_version"/>
+        <field name="global" eval="True"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <!-- Designer users edit / delete their own reports and templates only;
+         everybody keeps reading all of them (printing templates, loading
+         them into a new design). -->
+    <record id="rule_report_designer_report_user_own" model="ir.rule">
+        <field name="name">Report Designer: users edit their own reports</field>
+        <field name="model_id" ref="model_report_designer_report"/>
+        <field name="groups" eval="[(4, ref('group_report_designer_user'))]"/>
+        <field name="domain_force">[('user_id', '=', user.id)]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- Managers: every report (templates and print-menu bindings of all users). -->
+    <record id="rule_report_designer_report_manager_all" model="ir.rule">
+        <field name="name">Report Designer: managers edit all reports</field>
+        <field name="model_id" ref="model_report_designer_report"/>
+        <field name="groups" eval="[(4, ref('group_report_designer_manager'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+</data>
+</odoo>

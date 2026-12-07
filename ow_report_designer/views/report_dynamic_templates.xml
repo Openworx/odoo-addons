@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!--
+        Generic template used by every Report Designer bound report.
+        Each saved report gets its own QWeb wrapper view
+        (ow_report_designer.dynamic_<id>) that sets rp_report_id and calls this one.
+        The heavy lifting (design JSON -> positioned HTML) happens in
+        report.designer.report.get_report_values() / report.designer.renderer.
+    -->
+    <template id="report_dynamic_document" name="Report Designer: Dynamic Report">
+        <t t-call="web.html_container">
+            <t t-set="rp" t-value="docs.env['report.designer.report'].get_report_values(docs, rp_report_id)"/>
+            <t t-foreach="docs" t-as="o">
+                <div t-if="rp.get(o.id) and rp[o.id].get('header')" class="header"
+                     t-att-data-oe-model="o._name" t-att-data-oe-id="o.id">
+                    <t t-out="rp[o.id]['header']"/>
+                </div>
+                <div t-if="rp.get(o.id) and rp[o.id].get('footer')" class="footer"
+                     t-att-data-oe-model="o._name" t-att-data-oe-id="o.id">
+                    <t t-out="rp[o.id]['footer']"/>
+                </div>
+                <div class="article" style="padding:0;margin:0;"
+                     t-att-data-oe-model="o._name" t-att-data-oe-id="o.id">
+                    <style type="text/css">
+                        /* Designer reports position elements in millimetres from the
+                           paper margin box: neutralise the report layout's bootstrap
+                           container centring/padding so 1mm canvas = 1mm paper. */
+                        body.o_body_pdf.container.overflow-hidden,
+                        body.o_body_html.container.overflow-hidden {
+                            max-width: none !important;
+                            width: auto !important;
+                            overflow: visible !important;
+                            margin-left: 0 !important;
+                            margin-right: 0 !important;
+                            padding-left: 0 !important;
+                            padding-right: 0 !important;
+                        }
+                    </style>
+                    <t t-out="rp[o.id]['body']"/>
+                </div>
+            </t>
+        </t>
+    </template>
+
+</odoo>
