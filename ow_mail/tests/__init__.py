@@ -21,3 +21,4 @@ from . import test_send_attachment
 from . import test_move_expunge
 from . import test_imap_timeout
 from . import test_owner_reassign
+from . import test_safe_mode

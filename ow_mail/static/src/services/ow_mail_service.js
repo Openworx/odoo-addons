@@ -3,6 +3,7 @@
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
 import { _t } from "@web/core/l10n/translation";
+import { remoteAllowed, sanitizeComposeHtml } from "../utils/mail_html";
 import { cookie } from "@web/core/browser/cookie";
 import { proxy } from "@odoo/owl";
 
@@ -675,8 +676,7 @@ export const owMailService = {
          * compose body's `innerHTML`.
          *
          * Covers `from_name`, `subject`, `to`, and `date` fields from the envelope.
-         * The message body (`m.html`) is already sanitized server-side via
-         * `imap_utils.sanitize_and_detect` and is safe to interpolate directly.
+         * The message body (`m.html`) goes through `_quotedHtml` instead.
          *
          * @param {string} s - Raw string, potentially containing HTML metacharacters.
          * @returns {string} HTML-safe string.
@@ -686,6 +686,21 @@ export const owMailService = {
                 "&": "&amp;", "<": "&lt;", ">": "&gt;",
                 '"': "&quot;", "'": "&#39;",
             })[c]);
+        }
+
+        /**
+         * Body of a message, ready to be quoted in the composer.
+         *
+         * The composer is not sandboxed, so the server-side sanitizing that is
+         * enough for the reading iframe is not enough here. Remote content only
+         * comes along when the reader allowed it for this message; otherwise
+         * replying would load the very trackers that Safe Mode blocked.
+         *
+         * @param {object} m - Full message object.
+         * @returns {string}
+         */
+        function _quotedHtml(m) {
+            return sanitizeComposeHtml(m.html, { blockRemote: !remoteAllowed(m) });
         }
 
         /**
@@ -742,7 +757,7 @@ export const owMailService = {
             const who = _escHtml(m.from_name || m.from_email);
             const when = _escHtml(m.date || "");
             const quote = `<p>On ${when}, <em>${who}</em> wrote:</p>` +
-                `<blockquote style="border-left:2px solid #ccc;padding-left:10px;">${m.html || ""}</blockquote>`;
+                `<blockquote style="border-left:2px solid #ccc;padding-left:10px;">${_quotedHtml(m)}</blockquote>`;
             openCompose({
                 accountId: acc ? acc.id : null,
                 to: m.from_email,
@@ -776,7 +791,7 @@ export const owMailService = {
             const fwdBlock = `<p>---------- Forwarded message ----------</p>` +
                 `<p>From: ${from} &lt;${fromEmail}&gt;<br/>` +
                 `Date: ${date}<br/>Subject: ${subj}<br/>To: ${to}</p>` +
-                `<blockquote>${m.html || ""}</blockquote>`;
+                `<blockquote>${_quotedHtml(m)}</blockquote>`;
 
             let attachments = [];
             if (m.attachments && m.attachments.length) {
