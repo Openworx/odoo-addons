@@ -34,10 +34,12 @@ class OwMailPreferences(models.Model):
         [("system", "System"), ("light", "Light"), ("dark", "Dark")],
         default="system", required=True)
 
-    _sql_constraints = [
-        ("user_uniq", "unique(user_id)",
-         "Each user has a single OW Mail preferences record."),
-    ]
+    # Odoo 19: `_sql_constraints` is ignored; declare the constraint as a
+    # model attribute.
+    _user_uniq = models.Constraint(
+        "UNIQUE (user_id)",
+        "Each user has a single OW Mail preferences record.",
+    )
 
     @api.model
     def _get_for_user(self):

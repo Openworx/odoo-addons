@@ -22,3 +22,4 @@ from . import test_imap_timeout
 from . import test_owner_reassign
 from . import test_safe_mode
 from . import test_malformed_mail
+from . import test_unique_constraints
