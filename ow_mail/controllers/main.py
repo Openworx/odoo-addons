@@ -1037,8 +1037,7 @@ class OwMailController(http.Controller):
                 for part, _section, kind in imap_utils.walk_parts(msg):
                     if kind != "inline":
                         continue
-                    part_cid = (part.get("Content-ID") or "").strip("<>").strip()
-                    if part_cid != cid:
+                    if imap_utils.part_cid(part) != cid:
                         continue
                     ctype = part.get_content_type()
                     if not _safe_inline_ctype(ctype):
@@ -1048,8 +1047,7 @@ class OwMailController(http.Controller):
                         )
                         return request.not_found()
                     payload = part.get_payload(decode=True) or b""
-                    filename = (imap_utils.decode_header_value(part.get_filename())
-                                or part_cid or "inline")
+                    filename = imap_utils.part_filename(part, cid or "inline")
                     return Response(payload, headers=_security_headers([
                         ("Content-Type", ctype),
                         ("Content-Disposition", _content_disposition("inline", filename)),
@@ -1084,8 +1082,8 @@ class OwMailController(http.Controller):
                 for part, sec, _kind in imap_utils.walk_parts(msg):
                     if sec != section:
                         continue
-                    payload = part.get_payload(decode=True) or b""
-                    filename = imap_utils.decode_header_value(part.get_filename()) or "file"
+                    payload = imap_utils.part_payload(part)
+                    filename = imap_utils.part_filename(part, "file")
                     raw_ctype = part.get_content_type()
                     base = (raw_ctype or "").split(";", 1)[0].strip().lower()
                     # Inline rendering only when explicitly allowed AND safe.
@@ -1131,10 +1129,10 @@ class OwMailController(http.Controller):
                 msg = email.message_from_bytes(raw)
                 for part, _section, kind in imap_utils.walk_parts(msg):
                     if kind == "attachment":
-                        payload = part.get_payload(decode=True)
+                        payload = imap_utils.part_payload(part)
                         if not payload:
                             continue
-                        filename = imap_utils.decode_header_value(part.get_filename()) or "attachment"
+                        filename = imap_utils.part_filename(part)
                         raw_mime = (part.get_content_type() or "application/octet-stream").split(";", 1)[0].strip().lower()
                         served_mime = ("application/octet-stream"
                                        if raw_mime in self._UPLOAD_RELABEL else raw_mime)

@@ -347,11 +347,10 @@ class OwMailRecordLink(models.AbstractModel):
         for part, _section, kind in imap_utils.walk_parts(msg):
             if kind != "attachment":
                 continue
-            payload = part.get_payload(decode=True)
+            payload = imap_utils.part_payload(part)
             if not payload:
                 continue
-            filename = imap_utils.decode_header_value(
-                part.get_filename()) or "attachment"
+            filename = imap_utils.part_filename(part)
             attachment = self.env["ir.attachment"].create({
                 "name": filename,
                 "datas": base64.b64encode(payload),
