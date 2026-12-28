@@ -577,6 +577,16 @@ def end_request():
     _local.ctx = None
 
 
+def current_environ():
+    """WSGI environ of the request this thread is serving, or None.
+
+    For code that runs inside dispatch_rpc(), where odoo.http.request is
+    unbound (see the slot note above): the RPC login paths in
+    models/res_users.py need the source address there too.
+    """
+    return getattr(_local, "environ", None)
+
+
 def _request_ctx():
     """Attribution for the check_super wrapper (see slot note above).
 

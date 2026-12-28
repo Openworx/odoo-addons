@@ -12,6 +12,7 @@ import json
 import re
 import threading
 import time
+import xmlrpc.client
 from collections import deque
 from contextlib import contextmanager
 from datetime import timedelta
@@ -23,7 +24,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.sql_db import db_connect
 from odoo.tests import HttpCase, tagged
 
-from ..core import middleware, recovery
+from ..core import engine, middleware, recovery
 
 
 @tagged("post_install", "-at_install", "ow_shield")
@@ -3456,3 +3457,168 @@ class TestFirewallHttp(HttpCase):
                 env["waf.ip.entry"].search(
                     [("network", "=", net)]).unlink()))
 
+
+    # -------------------------------------------------- 19.0.1.0.1 fixes
+
+    def _rpc_login_lockout(self, ip, attempt):
+        """Drive ``attempt(i)`` to the login threshold (3) over a real RPC
+        route; returns the response of the first request after it."""
+        net = ip + "/32"
+        try:
+            with self._pinned_config(mode="enforce", login_fail_enabled=True,
+                                     login_fail_max=3):
+                middleware.reset_caches()
+                for i in range(3):
+                    r = attempt(i)
+                    self.assertNotEqual(
+                        r.status_code, 403, "below the threshold: served")
+                self.assertEqual(self._dbread(lambda env: [
+                    (e.kind, e.source) for e in env["waf.ip.entry"].search(
+                        [("network", "=", net)])]),
+                    [("deny", "auto")],
+                    "failed RPC logins must count toward the lockout")
+                middleware.reset_caches()
+                return attempt(3)
+        finally:
+            self._dbwrite(lambda env: (
+                env["waf.hit"].search([("ip", "=", ip)]).unlink(),
+                env["waf.login.hit"].search([("network", "=", net)]).unlink(),
+                env["waf.ip.entry"].search([("network", "=", net)]).unlink()))
+
+    def test_85_xmlrpc_authenticate_counts_toward_lockout(self):
+        # dispatch_rpc() unbinds odoo.http.request, so the login layer saw
+        # no source address and never counted an RPC login
+        ip = "198.51.100.101"
+
+        def attempt(i):
+            return self.url_open(
+                "/xmlrpc/2/common",
+                data=xmlrpc.client.dumps(
+                    (self.env.cr.dbname, "waf-brute-u85", "nope-%d" % i, {}),
+                    "authenticate").encode(),
+                headers={"X-Real-IP": ip, "Content-Type": "text/xml"})
+        self.assertEqual(self._rpc_login_lockout(ip, attempt).status_code, 403)
+
+    def test_86_execute_kw_wrong_password_counts_toward_lockout(self):
+        # the object service checks (uid, password) through
+        # _check_uid_passwd, never through authenticate()
+        ip = "198.51.100.102"
+        uid = self.env.ref("base.user_admin").id
+
+        def attempt(i):
+            return self.url_open(
+                "/jsonrpc",
+                data=json.dumps({"jsonrpc": "2.0", "method": "call", "id": i,
+                                 "params": {
+                                     "service": "object",
+                                     "method": "execute_kw",
+                                     "args": [self.env.cr.dbname, uid,
+                                              "nope-%d" % i, "res.partner",
+                                              "search_count", [[]]]}}),
+                headers={"X-Real-IP": ip, "Content-Type": "application/json"})
+        self.assertEqual(self._rpc_login_lockout(ip, attempt).status_code, 403)
+
+    def test_87_unknown_database_name_keeps_the_policy(self):
+        # without dbfilter/db_name odoo accepts any database name, fails to
+        # load it and serves the database-free routes anyway; the WAF used
+        # to follow the name to "no policy". session.db is client
+        # controlled too (/web/login?db=...).
+        import odoo.service.db as srvdb
+        from odoo.tools import config as srv
+
+        dbname = self.env.cr.dbname
+        environ = {"HTTP_HOST": "www.example.com"}
+        bogus = dict(environ, HTTP_X_ODOO_DATABASE="waf-no-such-db")
+        with patch.object(srvdb, "list_dbs", lambda force=False: [dbname]), \
+                patch.dict(srv.options, {"dbfilter": "", "db_name": []}):
+            middleware.reset_caches()
+            try:
+                self.assertEqual(middleware._resolve_db(bogus, None), dbname)
+                self.assertEqual(
+                    middleware._resolve_db(environ, {"db": "waf-no-such-db"}),
+                    dbname)
+                self.assertNotIn("waf-no-such-db", middleware._snaps,
+                                 "client-chosen names must not fill the cache")
+                # end to end: the block rule still bites
+                r = self.url_open("/waf-test-blockme", headers={
+                    "X-Odoo-Database": "waf-no-such-db"})
+                self.assertEqual(r.status_code, 403)
+            finally:
+                middleware.reset_caches()
+
+    def test_88_multi_db_fallback_and_existing_names(self):
+        import odoo.service.db as srvdb
+        from odoo.tools import config as srv
+
+        environ = {"HTTP_HOST": "www.example.com"}
+        snaps = {"a-plain": None, "b-shield": {"mode": "enforce"}}
+        with patch.object(srvdb, "list_dbs",
+                          lambda force=False: ["a-plain", "b-shield"]), \
+                patch.object(middleware, "_get_snapshot", snaps.get), \
+                patch.dict(srv.options, {"dbfilter": "", "db_name": []}):
+            middleware.reset_caches()
+            try:
+                # an unknown name lands on a database that has a policy ...
+                self.assertEqual(middleware._resolve_db(
+                    dict(environ, HTTP_X_ODOO_DATABASE="nope"), None),
+                    "b-shield")
+                # ... an existing one is still followed, as odoo does
+                self.assertEqual(middleware._resolve_db(
+                    dict(environ, HTTP_X_ODOO_DATABASE="a-plain"), None),
+                    "a-plain")
+                self.assertEqual(middleware._resolve_db(
+                    environ, {"db": "a-plain"}), "a-plain")
+            finally:
+                middleware.reset_caches()
+
+    def test_89_body_scan_follows_the_application(self):
+        # whatever odoo parses must be scanned: the media type is
+        # werkzeug's reading of the header, XML-RPC ignores the header
+        # altogether, and bodies are parsed on any HTTP method
+        sqli = "1 UNION SELECT 1,2,3"
+        form = urlencode({"x": sqli})
+        js = json.dumps({"params": {"args": [sqli]}})
+        xml = xmlrpc.client.dumps((sqli,), "version")
+        multipart = 'multipart/form-data; boundary="b"'
+        urlenc = "application/x-www-form-urlencoded"
+        cases = [
+            ("POST", "/waf-body-probe", urlenc + " ;charset=utf-8", form),
+            ("POST", "/waf-body-probe", "application/json ;x=1", js),
+            ("POST", "/waf-body-probe", " Application/JSON\t; x=1", js),
+            ("GET", "/waf-body-probe", urlenc, form),
+            ("DELETE", "/waf-body-probe", "application/json", js),
+            ("POST", "/xmlrpc/2/common", "application/octet-stream", xml),
+            ("POST", "/xmlrpc/2/common", multipart, xml),
+            ("POST", "/nl/xmlrpc/2/common", "image/png", xml),
+        ]
+        db = self.env.cr.dbname
+        middleware.reset_caches()
+        snap = middleware._get_snapshot(db)
+        for method, path, ctype, body in cases:
+            with self.subTest(method=method, path=path, ctype=ctype):
+                raw = body.encode()
+                environ = {
+                    "REQUEST_METHOD": method, "PATH_INFO": path,
+                    "CONTENT_TYPE": ctype, "CONTENT_LENGTH": str(len(raw)),
+                    "REMOTE_ADDR": "198.51.100.103",
+                    "wsgi.input": io.BytesIO(raw)}
+                req = middleware._extract(environ, snap, None, db)
+                decision = engine.evaluate(snap, req)
+                self.assertTrue(decision)
+                self.assertEqual(
+                    (decision["kind"], decision["action"]), ("rule", "block"))
+                self.assertEqual(environ["wsgi.input"].read(), raw,
+                                 "the app still receives the whole body")
+
+    def test_90_body_scan_leaves_other_uploads_alone(self):
+        db = self.env.cr.dbname
+        middleware.reset_caches()
+        snap = middleware._get_snapshot(db)
+        stream = io.BytesIO(b"1 UNION SELECT 1,2,3")
+        environ = {"REQUEST_METHOD": "POST", "PATH_INFO": "/upload",
+                   "CONTENT_TYPE": "application/octet-stream",
+                   "CONTENT_LENGTH": "20", "REMOTE_ADDR": "198.51.100.104",
+                   "wsgi.input": stream}
+        req = middleware._extract(environ, snap, None, db)
+        self.assertIsNone(req["norm_body"])
+        self.assertIs(environ["wsgi.input"], stream, "body not touched")

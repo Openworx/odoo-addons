@@ -33,7 +33,6 @@ FLUSH_MAX = 50          # hit log batch size
 FLUSH_AGE = 5.0         # flush hits older than this (seconds)
 ALERT_WINDOW = 15 * 60  # lockout-alert rate limiting window (seconds)
 ALERT_MAX_PER_WINDOW = 25   # per database: bounds inbox flooding + mail volume
-BODY_METHODS = ("POST", "PUT", "PATCH")
 STATIC_RE = re.compile(r"^/[^/]+/static/")
 
 # Body content types scanned inline. application/json-rpc is in core's
@@ -56,12 +55,18 @@ _RPC_JSON_PATH_RE = re.compile(r"^(?:/jsonrpc$|/web/dataset/)",
                                re.IGNORECASE)
 RPC_PARSE_MAX = 512 * 1024
 
+# Odoo's XML-RPC controllers parse the raw body whatever Content-Type the
+# client declares, so on these routes the header may not decide whether (or
+# how) the body is scanned. The optional first segment is a website language
+# prefix, which http_routing strips before matching the route.
+_XMLRPC_BODY_RE = re.compile(r"^(?:/[^/]+)?/xmlrpc/", re.IGNORECASE)
+
 # per-process state
 _snaps = {}             # dbname -> (expiry_ts, snap or None)
 _FETCH_FAILED = object()  # _fetch_snapshot: read error, NOT "no policy"
 _snap_last_ok = {}      # dbname -> monotonic ts of last successful fetch
 _snap_fail_ts = {}      # dbname -> monotonic ts of last logged fetch failure
-_db_by_host = {}        # host -> (expiry_ts, dbname or None)
+_db_by_host = {}        # host -> (expiry_ts, dbname or None, known db names)
 _uid_cache = {}         # dbname -> {uid: (expiry_ts, is_internal)}
 _counters = {}          # dbname -> {ip: deque}
 _hit_buffer = []
@@ -203,10 +208,18 @@ def _load_session(environ):
 
 
 def _resolve_db(environ, session):
-    """Pick the policy database exactly the way odoo 19's
+    """Pick the policy database the way odoo 19's
     Request._get_session_and_dbname picks the served one:
     session.db (if the dbfilter accepts it) -> X-Odoo-Database header (if
     accepted) -> single-database fallback.
+
+    One deliberate difference: a name must also EXIST. Without a
+    dbfilter/db_name odoo accepts any name, fails to load its registry and
+    then serves the database-free routes anyway (/jsonrpc, /xmlrpc,
+    /web/database). Following it to a database that is not there would
+    mean "no policy" for exactly those routes. Both sources are client
+    controlled: the header directly, session.db through /web/login?db=.
+    An unknown name therefore gets the host's fallback policy.
 
     The ?db= query parameter is ignored: odoo does not route on it either,
     and honouring it lets one request steer the WAF policy to a weaker (or
@@ -228,21 +241,26 @@ def _resolve_db(environ, session):
         except Exception:
             return True
 
+    fallback, known = _host_dbs(host)
     sdb = (session or {}).get("db") or ""
-    if accepted(sdb):
+    if sdb in known and accepted(sdb):
         return sdb
     hdb = environ.get("HTTP_X_ODOO_DATABASE", "")
-    if accepted(hdb):
+    if hdb in known and accepted(hdb):
         return hdb
+    return fallback
 
-    # single-database (monodb) fallback: db_list(force=True) works with
-    # list_db=False (the hardened production setting), where a non-forced
-    # list raises AccessDenied. This step has a real cost, so it is
-    # cached -- read and write use the SAME key (host).
+
+def _host_dbs(host):
+    """(fallback policy database or None, names of the existing databases
+    this host may use), cached per host."""
+    # db_list(force=True) works with list_db=False (the hardened production
+    # setting), where a non-forced list raises AccessDenied. This step has
+    # a real cost, so it is cached -- read and write use the SAME key (host).
     now = time.monotonic()
     cached = _db_by_host.get(host)
     if cached and cached[0] > now:
-        return cached[1]
+        return cached[1], cached[2]
     dbname = None
     available = []
     try:
@@ -262,22 +280,25 @@ def _resolve_db(environ, session):
     if len(available) == 1:
         dbname = available[0]
     elif available:
-        # multi-db host without session/header: odoo itself serves its db
-        # selector here; apply some policy anyway (ip denials, url rules)
-        # for visibility -- first dbfilter-matched db.
-        dbname = sorted(available)[0]
+        # multi-db host without a usable session/header: odoo serves its
+        # database-free routes here; apply some policy anyway (ip denials,
+        # url rules) -- the first dbfilter-matched db that HAS one, so a
+        # database without OW Shield cannot switch it off for the host.
+        names = sorted(available)
+        dbname = next((n for n in names if _get_snapshot(n)), names[0])
     # dbfilter excludes every candidate -> None: odoo itself cannot route
     # this host either; never fall back to an unrelated database.
     # The cache is keyed by request data (the Host header), so it needs a
     # bound like the counters: a flood of unique Host headers must not be
     # a memory leak. Expired entries go first, then wholesale clear.
     if len(_db_by_host) > 4096:
-        for h in [h for h, (exp, _v) in _db_by_host.items() if exp <= now]:
+        for h in [h for h, entry in _db_by_host.items() if entry[0] <= now]:
             del _db_by_host[h]
         if len(_db_by_host) > 4096:
             _db_by_host.clear()
-    _db_by_host[host] = (now + (DB_TTL if dbname else 2.0), dbname)
-    return dbname
+    known = frozenset(available)
+    _db_by_host[host] = (now + (DB_TTL if dbname else 2.0), dbname, known)
+    return dbname, known
 
 
 def _fetch_snapshot(dbname):
@@ -525,6 +546,21 @@ def _multipart_text(prefix, ctype_full):
         return prefix
 
 
+def _mimetype(ctype_full):
+    """Media type of a Content-Type header, as the APPLICATION reads it.
+
+    Werkzeug's own parser decides which body parser odoo runs, so it must
+    decide here too: "application/json ;x=1" is application/json to the
+    app, and a hand-rolled split that keeps the blank would skip the scan.
+    """
+    try:
+        if _mp_parse_options_header is not None:
+            return (_mp_parse_options_header(ctype_full)[0] or "").lower()
+    except Exception:
+        pass
+    return ctype_full.split(";")[0].strip().lower()
+
+
 def _content_boundary(ctype_full):
     for param in ctype_full.split(";")[1:]:
         key, _, val = param.strip().partition("=")
@@ -540,13 +576,18 @@ def _read_body(environ, snap, req):
     needs the structured view (RPC envelope / form params / id counts):
     the policies must see exactly the bytes the application parses, so the
     SAME captured prefix feeds both the scan and the structured parse.
+
+    The HTTP method is no criterion: werkzeug parses a form or JSON body on
+    GET and DELETE as well, and odoo routes without ``methods`` accept them.
+    Requests without a body return below before anything is read.
     """
     if not ("body" in snap["rules"] or snap.get("wants_rpc")
-            or snap.get("wants_ids")) \
-            or req["method"] not in BODY_METHODS:
+            or snap.get("wants_ids")):
         return
     ctype_full = environ.get("CONTENT_TYPE") or ""
-    ctype = ctype_full.split(";")[0].lower()
+    ctype = _mimetype(ctype_full)
+    if _XMLRPC_BODY_RE.match(req.get("path") or ""):
+        ctype = "text/xml"
     if ctype not in SCAN_TYPES:
         return
     try:

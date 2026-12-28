@@ -7,7 +7,7 @@ from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessDenied
 from odoo.sql_db import db_connect
 
-from ..core import iputil, recovery
+from ..core import iputil, masterbp, recovery
 
 _logger = logging.getLogger(__name__)
 
@@ -20,13 +20,28 @@ LOGIN_FAIL_MAX_KEYS = 4096
 class ResUsers(models.Model):
     _inherit = "res.users"
 
+    def _waf_login_environ(self):
+        """WSGI environ behind this authentication attempt, or None.
+
+        dispatch_rpc() unbinds odoo.http.request for every XML-RPC and
+        JSON-RPC service call, so RPC logins fall back to the per-thread
+        slot the WSGI layer publishes (core/masterbp). Without it they
+        would have no source address and never count.
+        """
+        try:
+            from odoo.http import request
+            return request.httprequest.environ
+        except Exception:
+            return masterbp.current_environ()
+
     def _waf_login_ip(self):
         """Trust-aware client IP for the authentication attempt."""
         cfg = self.env["waf.config"].sudo().get_singleton()
         ip = self.env.context.get("ip")
+        environ = self._waf_login_environ()
+        if environ is None:
+            return ip
         try:
-            from odoo.http import request
-            environ = request.httprequest.environ
             return iputil.resolve_client_ip(
                 environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
                 environ.get("HTTP_X_FORWARDED_FOR"),
@@ -70,6 +85,27 @@ class ResUsers(models.Model):
             self._waf_login_noted().pop(ip, None)
             self._waf_clear_login_hits(ip)
         return auth_info
+
+    @api.model
+    def _check_uid_passwd(self, uid, passwd):
+        """Count wrong passwords on the RPC object service too.
+
+        execute/execute_kw verify (uid, password) here on every call and
+        never go through authenticate(), so guessing against a known uid
+        would otherwise stay invisible to the login lockout.
+
+        A success deliberately does not end the failure window: this runs
+        for every RPC call, and clearing would cost a DELETE each time.
+        """
+        try:
+            return super()._check_uid_passwd(uid, passwd)
+        except AccessDenied:
+            cfg = self.env["waf.config"].sudo().get_singleton()
+            if cfg.login_fail_enabled and cfg.mode != "off":
+                ip = self._waf_login_ip()
+                if ip:
+                    self._waf_record_login_failure(cfg, ip)
+            raise
 
     def _waf_record_login_failure(self, cfg, ip):
         """Credit one failed login to *ip*; lock out at the threshold.
@@ -162,12 +198,8 @@ class ResUsers(models.Model):
         noted[ip] = now
         if len(noted) > LOGIN_FAIL_MAX_KEYS:
             noted.clear()  # coarse bound, same shape as the deque
-        path = "/web/session/authenticate"
-        try:
-            from odoo.http import request
-            path = (request.httprequest.path or path)[:512]
-        except Exception:
-            pass  # no live web request (xmlrpc, shell): keep the label
+        environ = self._waf_login_environ() or {}
+        path = (environ.get("PATH_INFO") or "/web/session/authenticate")[:512]
         snap = middleware._get_snapshot(self.env.cr.dbname)
         if not isinstance(snap, dict):
             snap = {"mode": "learning"}  # note must not fail on a snap hiccup
