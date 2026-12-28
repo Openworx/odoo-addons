@@ -20,3 +20,4 @@ from . import test_special_folders
 from . import test_send_attachment
 from . import test_move_expunge
 from . import test_imap_timeout
+from . import test_owner_reassign
