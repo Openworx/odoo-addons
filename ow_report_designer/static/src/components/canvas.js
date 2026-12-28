@@ -306,6 +306,23 @@ export class Canvas extends Component {
         return parts.filter(Boolean).join(" ");
     }
 
+    /**
+     * Keeps the header content within the page margins, the band itself spans
+     * the whole sheet: same rule as _header_band_padding() of the renderer.
+     */
+    headerBandStyle(el) {
+        const s = this.state.settings;
+        const clamp = (value) => Math.max(Math.min(value, el.w / 3), 0);
+        const left = clamp((s.margin_left ?? 10) - el.x);
+        const right = clamp(el.x + el.w - (this.paper.w - (s.margin_right ?? 10)));
+        const direction = el.style?.logoLeft ? "row-reverse" : "row";
+        return `padding:0 ${right}mm 0 ${left}mm;flex-direction:${direction};`;
+    }
+
+    headerLogoStyle(el) {
+        return `max-height:${Math.max(el.h - 4, 4)}mm;`;
+    }
+
     logoSrc() {
         const company = this.state.company;
         if (!company || !company.id) {

@@ -207,6 +207,18 @@ class ReportDesignerReport(models.Model):
                 _("This design is printed instead of a standard report: only Report Designer managers can change it.")
             )
 
+    def _check_print_action_rights(self, values):
+        """``report_action_id`` is maintained by _sync_bound_actions(), which
+        writes and deletes that action with sudo: never let a user choose it."""
+        if "report_action_id" in values and not self.env.su:
+            raise AccessError(_("The print action of a design is managed by the Report Designer."))
+
+    def _own_print_action(self):
+        """The print actions (sudo) that really belong to these designs. An
+        action of anything else, e.g. a standard report, must never be written
+        or deleted on behalf of a design."""
+        return self.sudo().report_action_id.filtered(lambda action: action.report_designer_report_id in self.sudo())
+
     @api.model
     def _default_model_id(self):
         return self.env["ir.model"].sudo().search([("model", "=", "res.partner")], limit=1)
@@ -215,12 +227,16 @@ class ReportDesignerReport(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             self.browse()._check_replace_rights(vals)
+            self._check_print_action_rights(vals)
         records = super().create(vals_list)
+        # the values can also come from default_* context keys
+        records._check_replace_rights()
         records._sync_bound_actions()
         return records
 
     def write(self, values):
         self._check_replace_rights(values)
+        self._check_print_action_rights(values)
         res = super().write(values)
         if values.keys() & {
             "name", "model_id", "report_type", "paper_format", "design", "active", "is_template",
@@ -231,7 +247,7 @@ class ReportDesignerReport(models.Model):
 
     def unlink(self):
         self._check_replace_rights()
-        actions = self.mapped("report_action_id").sudo()
+        actions = self._own_print_action()
         papers = actions.mapped("paperformat_id")
         keys = ["ow_report_designer.dynamic_%s" % rid for rid in self.ids]
         xmlnames = ["action_dynamic_%s" % rid for rid in self.ids]
@@ -326,12 +342,12 @@ class ReportDesignerReport(models.Model):
             if not rec.active:
                 # v19 report actions have no "active" field: drop the binding
                 # (and its now unused paperformat).
-                stale = rec.report_action_id.sudo()
-                if stale:
-                    paper = stale.paperformat_id
-                    stale.unlink()
+                stale = rec._own_print_action()
+                paper = stale.paperformat_id
+                stale.unlink()
+                if rec.report_action_id:
                     super(ReportDesignerReport, rec).write({"report_action_id": False})
-                    rec._unlink_unused_paperformats(paper)
+                rec._unlink_unused_paperformats(paper)
                 continue
             try:
                 design = json.loads(rec.design)
@@ -366,13 +382,13 @@ class ReportDesignerReport(models.Model):
                 # account refuses to print journal entries with an invoice report:
                 # only a design replacing one becomes one
                 vals["is_invoice_report"] = bool(rec.replaces_report_id.sudo().is_invoice_report)
-            action = rec.report_action_id
+            action = rec._own_print_action()
             try:
                 if action:
                     # writing ir.actions.* clears the registry caches: only on change
-                    changed = rec._changed_vals(action.sudo(), vals)
+                    changed = rec._changed_vals(action, vals)
                     if changed:
-                        action.sudo().write(changed)
+                        action.write(changed)
                 else:
                     action = self.env["ir.actions.report"].sudo().create(dict(vals, report_file=None))
                     action.report_designer_report_id = rec.id
@@ -508,7 +524,7 @@ class ReportDesignerReport(models.Model):
             "disable_shrinking": True,
             "css_margins": False,
         }
-        paper = self.report_action_id.sudo().paperformat_id
+        paper = self._own_print_action().paperformat_id
         if paper:
             changed = self._changed_vals(paper, vals)
             if changed:
