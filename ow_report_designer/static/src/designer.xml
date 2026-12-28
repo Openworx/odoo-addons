@@ -360,7 +360,7 @@
                                     </div>
                                 </t>
                                 <t t-elif="el.type === 'header'">
-                                    <div class="rp_header_band">
+                                    <div class="rp_header_band" t-att-style="headerBandStyle(el)">
                                         <div class="rp_header_lines">
                                             <div t-esc="companyField('name') || 'Company Name'"/>
                                             <div t-esc="companyField('phone') || 'Phone'"/>
@@ -368,8 +368,9 @@
                                             <div t-esc="addressLine() || 'Street'"/>
                                             <div t-if="el.style.showVat" t-esc="(designer.state.vatLabel || 'VAT') + ': ' + (companyField('vat') || 'BE0123456789')"/>
                                         </div>
-                                        <div class="rp_header_logo">
-                                            <img t-if="companyField('name')" t-att-src="logoSrc()" alt="logo"/>
+                                        <div t-if="el.style.logo !== false" class="rp_header_logo">
+                                            <img t-if="companyField('name')" t-att-src="logoSrc()"
+                                                 t-att-style="headerLogoStyle(el)" alt="logo"/>
                                             <t t-else="">Company Logo</t>
                                         </div>
                                     </div>

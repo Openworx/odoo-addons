@@ -653,7 +653,13 @@
     }
     .rp_header_band {
         justify-content: space-between;
-        align-items: flex-start;
+        gap: 4mm;
+    }
+    .rp_header_lines {
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        line-height: 1.35;
     }
     .rp_footer_band {
         justify-content: center;
@@ -665,16 +671,14 @@
         border-radius: 3px;
         min-width: 22mm;
         min-height: 8mm;
-        max-width: 45mm;
-        height: 100%;
+        max-width: 55mm;
         display: flex;
         align-items: center;
         justify-content: center;
         color: #a5b8b4;
         font-size: 7pt;
         img {
-            max-height: 100%;
-            max-width: 45mm;
+            max-width: 55mm;
             object-fit: contain;
         }
     }

@@ -86,7 +86,7 @@ TRANSLATIONS = {
     },
 }
 
-LEFT, WIDTH = 12, 186  # content column (10 mm page margins + 2 mm air)
+LEFT, WIDTH = 12, 186  # content column, also the page margins: the header lines up with it
 TABLE_Y, TABLE_H = 96, 56
 BELOW = TABLE_Y + TABLE_H + 4  # first element below the table
 
@@ -234,7 +234,7 @@ def _page_footer(content=""):
 
 
 def _design(els):
-    return {"version": 1, "settings": _settings(mt=27.5, mb=15.5), "elements": els}
+    return {"version": 1, "settings": _settings(mt=27.5, mb=15.5, ml=LEFT, mr=LEFT), "elements": els}
 
 
 def sale_order():

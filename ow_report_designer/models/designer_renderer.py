@@ -6,10 +6,13 @@ positioning, which wkhtmltopdf renders faithfully (paperformat DPI 96 +
 by the on-screen designer).
 """
 import base64
+import binascii
 import io
 import logging
 import math
 import re
+
+from PIL import Image
 
 from odoo import _, api, fields, models
 from odoo.tools import format_date, format_datetime, html2plaintext, html_escape
@@ -126,6 +129,32 @@ def safe_data_image(value):
     return value if _DATA_IMAGE_RE.match(value) else ""
 
 
+def binary_field_bytes(value):
+    """The content of a binary field value: Odoo hands those out base64
+    encoded. Anything that is not base64 is returned as it is."""
+    if not value:
+        return b""
+    raw = value.encode() if isinstance(value, str) else value
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        return b""
+    raw = bytes(raw)
+    try:
+        return base64.b64decode(b"".join(raw.split()), validate=True)
+    except (binascii.Error, ValueError):
+        return raw
+
+
+def image_size(uri):
+    """(width, height) in pixels of a base64 image data URI, or None when it is
+    unknown (an SVG keeps its proportions by itself)."""
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as img:
+            width, height = img.size
+    except Exception:  # noqa: BLE001 - not a raster image PIL can read
+        return None
+    return (width, height) if width and height else None
+
+
 class ReportDesignerRenderer(models.AbstractModel):
     _name = "report.designer.renderer"
     _description = "Report Designer HTML Renderer"
@@ -198,11 +227,17 @@ class ReportDesignerRenderer(models.AbstractModel):
                     inner,
                 )
             )
-        body_html = "".join(page_divs)
+        body_html = self._outline_heading_html(doc) + "".join(page_divs)
 
         header_html = False
         if header_els:
-            inner = "".join(self._element_html(el, doc, company, 0.0, 0.0) for el in header_els)
+            settings = design.get("settings") if isinstance(design.get("settings"), dict) else {}
+            inner = "".join(
+                self._element_html(
+                    dict(el, bandPadding=self._header_band_padding(el, settings, page_w)), doc, company, 0.0, 0.0
+                )
+                for el in header_els
+            )
             header_html = (
                 '<div style="position:relative;width:%smm;height:%smm;overflow:hidden;">%s</div>'
                 % (self._f(page_w), self._f(mt), inner)
@@ -230,6 +265,18 @@ class ReportDesignerRenderer(models.AbstractModel):
             "header": header_html,
             "footer": footer_html,
         }
+
+    @staticmethod
+    def _outline_heading_html(doc):
+        """An invisible heading at the top of the first sheet. Odoo splits the
+        PDF of a batch (Send & Print of several invoices, attachments) per
+        record on the outline wkhtmltopdf makes of the headings: every document
+        needs exactly one, on its first page."""
+        return (
+            '<h1 style="position:absolute;left:0;top:0;width:1mm;height:1mm;margin:0;padding:0;border:0;'
+            'overflow:hidden;font-size:1px;line-height:1px;color:#ffffff;">%s</h1>'
+            % hesc(doc.display_name or "%s,%s" % (doc._name, doc.id))
+        )
 
     @staticmethod
     def _flow_table(page):
@@ -603,13 +650,29 @@ class ReportDesignerRenderer(models.AbstractModel):
         uri = self._payment_qr_uri(doc)
         if not uri:
             return ""
-        return '<img src="%s" style="width:100%%;height:100%%;object-fit:contain;display:block;">' % uri
+        return self._fitted_image_html(uri, el)
+
+    @staticmethod
+    def _header_band_padding(el, settings, page_w):
+        """(left, right) padding in mm that keeps the content of a header band
+        within the page margins: the band itself spans the whole sheet, whose
+        edge printers cannot reach. canvas.js does the same."""
+        x, w = css_num(el.get("x"), 0.0), css_num(el.get("w"), 40.0, 0.0)
+        left = css_num(settings.get("margin_left"), 10.0, 0.0) - x
+        right = x + w - (page_w - css_num(settings.get("margin_right"), 10.0, 0.0))
+        return max(min(left, w / 3), 0.0), max(min(right, w / 3), 0.0)
 
     def _header_band_html(self, el, company):
+        """Company lines and logo next to each other. A table: the WebKit of
+        wkhtmltopdf knows neither flexbox nor object-fit."""
         style = self._style_of(el)
         font = self._f(css_num(style.get("fontSize"), 9, 1, 300))
         color = css_color(style.get("color"), "#4d4d4d")
         logo_on_left = bool(style.get("logoLeft"))
+        pad_left, pad_right = el.get("bandPadding") or (0.0, 0.0)
+        band_h = css_num(el.get("h"), 25.0, 0.0)
+        inner_w = max(css_num(el.get("w"), 40.0, 0.0) - pad_left - pad_right, 1.0)
+        logo_w = min(55.0, inner_w / 2)
         lines = [company.name or ""]
         if company.phone:
             lines.append(company.phone)
@@ -631,19 +694,22 @@ class ReportDesignerRenderer(models.AbstractModel):
         if style.get("logo", True) is not False:
             logo_uri = self._company_logo_uri(company)
             if logo_uri:
-                logo_h = max(css_num(el.get("h"), 25.0) - 4, 4)
+                # only maximums: width and height stay auto, so the proportions are kept
                 logo_html = (
-                    '<img src="%s" style="max-height:%smm;max-width:55mm;object-fit:contain;display:block;">'
-                    % (logo_uri, self._f(logo_h))
+                    '<img src="%s" style="max-height:%smm;max-width:%smm;width:auto;height:auto;'
+                    'display:block;margin:0;">'
+                    % (logo_uri, self._f(max(band_h - 4, 4)), self._f(logo_w))
                 )
-        text_block = '<div style="flex:1;">%s</div>' % text_html
-        logo_block = (
-            '<div style="display:flex;align-items:center;justify-content:flex-end;">%s</div>' % logo_html
-        )
-        order = logo_block + text_block if logo_on_left else text_block + logo_block
+        cell = '<td style="border:0;padding:0;vertical-align:middle;%s">%s</td>'
+        cells = [cell % ("text-align:left;", text_html)]
+        if logo_html:
+            gap = "padding-right:4mm;" if logo_on_left else "padding-left:4mm;"
+            # 1px: as narrow as the logo, the company lines get the rest
+            cells.insert(0 if logo_on_left else 1, cell % ("width:1px;" + gap, logo_html))
         return (
-            '<div style="display:flex;align-items:flex-start;justify-content:space-between;'
-            'width:100%%;height:100%%;">%s</div>' % order
+            '<table style="width:%smm;height:%smm;margin:0 0 0 %smm;border:0;border-collapse:collapse;">'
+            '<tbody style="border:0;"><tr style="border:0;">%s</tr></tbody></table>'
+            % (self._f(inner_w), self._f(band_h), self._f(pad_left), "".join(cells))
         )
 
     def _footer_band_html(self, el, company, dx, dy):
@@ -725,16 +791,39 @@ class ReportDesignerRenderer(models.AbstractModel):
         uri = self._company_logo_uri(company)
         if not uri:
             return ""
-        return '<img src="%s" style="width:100%%;height:100%%;object-fit:contain;">' % uri
+        return self._fitted_image_html(uri, el)
+
+    def _fitted_image_html(self, uri, el, fit="contain", height_ratio=1.0):
+        """The image, centered in the box of ``el`` like the CSS object-fit of
+        the canvas does. The WebKit of wkhtmltopdf ignores object-fit and would
+        stretch the image, so its size is worked out here."""
+        box_w = css_num(el.get("w"), 40.0, 0.0)
+        box_h = css_num(el.get("h"), 8.0, 0.0) * height_ratio
+        size = image_size(uri) if fit != "fill" else None
+        if not size or not box_w or not box_h:
+            return '<img src="%s" style="width:100%%;height:%s%%;object-fit:%s;display:block;">' % (
+                uri, self._f(100 * height_ratio), fit,
+            )
+        natural = 25.4 / 96  # mm per CSS pixel
+        contain, cover = sorted((box_w / size[0], box_h / size[1]))
+        scale = {"cover": cover, "none": natural, "scale-down": min(contain, natural)}.get(fit, contain)
+        width, height = size[0] * scale, size[1] * scale
+        return (
+            '<div style="position:relative;width:%smm;height:%smm;overflow:hidden;">'
+            '<img src="%s" style="position:absolute;left:%smm;top:%smm;width:%smm;height:%smm;'
+            'max-width:none;max-height:none;"></div>'
+            % (
+                self._f(box_w), self._f(box_h), uri,
+                self._f((box_w - width) / 2), self._f((box_h - height) / 2), self._f(width), self._f(height),
+            )
+        )
 
     def _company_logo_uri(self, company):
         try:
             raw = company.sudo().logo
         except Exception:  # noqa: BLE001
             return ""
-        if isinstance(raw, str):
-            raw = raw.encode()
-        return self._binary_to_data_uri(raw or b"")
+        return self._binary_to_data_uri(binary_field_bytes(raw))
 
     def _image_html(self, el, doc):
         image = el.get("image") if isinstance(el.get("image"), dict) else {}
@@ -749,24 +838,17 @@ class ReportDesignerRenderer(models.AbstractModel):
                 uri = safe_data_image(data)
                 if not uri:
                     return ""
-                return '<img src="%s" style="width:100%%;height:100%%;object-fit:%s;">' % (uri, fit)
+                return self._fitted_image_html(uri, el, fit)
             try:
                 raw = base64.b64decode(data)
             except Exception:  # noqa: BLE001
                 return ""
         elif kind == "field":
-            value = self._resolve_raw(doc, image.get("field", ""))
-            if isinstance(value, str):
-                raw = value.encode()
-            elif value:
-                try:
-                    raw = bytes(value)
-                except Exception:  # noqa: BLE001
-                    raw = b""
+            raw = binary_field_bytes(self._resolve_raw(doc, image.get("field", "")))
         uri = self._binary_to_data_uri(raw)
         if not uri:
             return ""
-        return '<img src="%s" style="width:100%%;height:100%%;object-fit:%s;">' % (uri, fit)
+        return self._fitted_image_html(uri, el, fit)
 
     def _binary_to_data_uri(self, raw):
         if not raw:
@@ -783,8 +865,6 @@ class ReportDesignerRenderer(models.AbstractModel):
         if not mime:
             # Unknown (webp, tiff, bmp...) → normalise to PNG with PIL.
             try:
-                from PIL import Image
-
                 img = Image.open(io.BytesIO(raw))
                 if img.mode not in ("RGB", "RGBA", "L", "P"):
                     img = img.convert("RGB")
@@ -797,7 +877,13 @@ class ReportDesignerRenderer(models.AbstractModel):
         return "data:%s;base64,%s" % (mime, base64.b64encode(raw).decode())
 
     def _barcode_html(self, el, doc):
-        value = str(el.get("value") or self._resolve_raw(doc, el.get("field", "")) or "")
+        # a field overrides the static value (the example the canvas shows); an
+        # empty field prints no code at all: a wrong code is worse than none
+        value = self._resolve_raw(doc, el["field"]) if el.get("field") else el.get("value")
+        if value is None or value is False or not str(value).strip():
+            return ""
+        if isinstance(value, models.BaseModel) and not value:
+            return ""
         png = barcode_png(
             self.env, el.get("type"), el.get("symbology") or "code128", value,
             css_num(el.get("w"), 0, 0, 2000), css_num(el.get("h"), 0, 0, 2000),
@@ -808,17 +894,17 @@ class ReportDesignerRenderer(models.AbstractModel):
                 'font-size:6pt;text-align:center;">%s</div>' % hesc(_("invalid code"))
             )
         uri = "data:image/png;base64,%s" % base64.b64encode(png).decode()
+        if el.get("type") == "qrcode":
+            return self._fitted_image_html(uri, el)  # always square
+        # drawn in the proportions of the element
         return '<img src="%s" style="width:100%%;height:100%%;object-fit:contain;">' % uri
 
     def _signature_html(self, el, doc):
         image_field = el.get("imageField")
         if image_field:
-            raw = self._resolve_raw(doc, image_field)
-            if isinstance(raw, str):
-                raw = raw.encode()
-            uri = self._binary_to_data_uri(raw or b"")
+            uri = self._binary_to_data_uri(binary_field_bytes(self._resolve_raw(doc, image_field)))
             if uri:
-                return '<img src="%s" style="width:100%%;height:75%%;object-fit:contain;">' % uri
+                return self._fitted_image_html(uri, el, height_ratio=0.75)
         label = self._tr(el, "content")
         color = css_color(self._style_of(el).get("color"))
         bottom_label = "10pt" if label else "0pt"
