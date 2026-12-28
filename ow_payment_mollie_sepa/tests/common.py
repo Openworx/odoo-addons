@@ -108,6 +108,9 @@ class SepaCommon(AccountPaymentCommon):
     def setUp(self):
         super().setUp()
         self.api = FakeMollie()
+        self._patch_mollie_api()
+
+    def _patch_mollie_api(self):
         self.startPatcher(patch.object(
             BaseProvider, "_send_api_request", autospec=True, side_effect=self.api,
         ))

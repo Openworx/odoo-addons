@@ -3,7 +3,7 @@
 {
     "name": "Mollie SEPA Direct Debit",
     "summary": "SEPA Direct Debit collection via Mollie for Odoo 19 Community",
-    "version": "19.0.1.1.0",
+    "version": "19.0.1.1.1",
     "category": "Accounting/Payments",
     "license": "LGPL-3",
     "author": "Openworx",

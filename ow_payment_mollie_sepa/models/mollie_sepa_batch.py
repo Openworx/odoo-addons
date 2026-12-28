@@ -175,7 +175,7 @@ class MollieSepaBatch(models.Model):
         provider = self.provider_id
         token_partners = self.env["payment.token"].sudo().search([
             ("provider_id", "=", provider.id),
-            ("provider_ref", "=like", "mdt_%"),
+            ("is_sepa_mandate", "=", True),
             ("active", "=", True),
             ("sepa_status", "!=", "invalid"),
         ]).filtered(lambda t: t._sepa_is_current_mode()).partner_id.commercial_partner_id
@@ -250,35 +250,55 @@ class MollieSepaBatch(models.Model):
             ("provider_id.state", "in", ["enabled", "test"]),
         ], order="date, id")
         Provider = self.env["payment.provider"]
+        # Lines tried moments ago (no answer, locked invoice) wait, so that they
+        # never keep the other lines from being sent.
+        retry_before = fields.Datetime.now() - timedelta(minutes=const.CHARGE_RETRY_MINUTES)
+        lines = batches.line_ids.filtered(lambda l: l.state == "draft" and (
+            not l.last_attempt or l.last_attempt < retry_before
+        ))
+        Provider._sepa_commit(0, remaining=len(lines))
         for batch in batches:
-            for line in batch.line_ids.filtered(lambda l: l.state == "draft"):
+            for line in lines.filtered(lambda l: l.batch_id == batch):
+                line.last_attempt = fields.Datetime.now()
                 try:
                     line._sepa_charge()
                 except Exception as e:  # noqa: B902
                     _logger.exception("SEPA collection of line %s failed: %s", line.id, e)
                     if not line.transaction_id.sepa_request_sent:
                         line.message = str(e)[:250]
-                if Provider._sepa_commit() < const.CRON_TIME_MARGIN:
-                    self.env.ref("ow_payment_mollie_sepa.cron_sepa_process_collections")._trigger()
-                    return True
-            if not batch.line_ids.filtered(lambda l: l.state == "draft"):
+                batch._sepa_close_if_sent()
+                if not Provider._sepa_commit():
+                    return True  # Odoo runs the job again for the remaining lines
+            batch._sepa_close_if_sent()
+        return True
+
+    def _sepa_close_if_sent(self):
+        for batch in self:
+            if batch.state == "collecting" and not any(
+                l.state == "draft" for l in batch.line_ids
+            ):
                 batch.state = "collected"
                 batch._check_auto_state()
-            Provider._sepa_commit()
-        return True
 
     def action_refresh(self):
         errors = []
         for batch in self:
-            transactions = batch.line_ids.filtered(
-                lambda l: l.state == "pending" and l.transaction_id
-            ).transaction_id
-            for tx in transactions.sudo():
+            lines = batch.line_ids.filtered(
+                lambda l: l.state in const.ACTIVE_LINE_STATES and l.transaction_id
+            )
+            for line in lines.sudo():
+                tx = line.transaction_id
                 try:
                     with self.env.cr.savepoint():
-                        tx._sepa_refresh()
+                        if tx.state == "draft":
+                            # Look it up only; sending is up to the collection cron.
+                            tx._sepa_recover(resend=False)
+                            line._sepa_sync_state_from_transaction()
+                        else:
+                            tx._sepa_refresh()
                 except UserError as e:
                     errors.append(f"{tx.reference}: {e}")
+            batch.sudo()._sepa_close_if_sent()
             batch._check_auto_state()
         return self._sepa_notify(errors, _("Status refreshed from Mollie."))
 
@@ -300,8 +320,8 @@ class MollieSepaBatch(models.Model):
                     except UserError as e:
                         errors.append(f"{line.invoice_id.name}: {e}")
             if any(l.state in const.ACTIVE_LINE_STATES for l in batch.line_ids):
-                batch.state = "collected" if batch.state == "collecting" else batch.state
-                batch._check_auto_state()
+                # Unconfirmed direct debits stay in draft: the cron must recover them.
+                batch._sepa_close_if_sent()
             else:
                 batch.state = "cancel"
         return self._sepa_notify(errors, _("The batch was canceled."))

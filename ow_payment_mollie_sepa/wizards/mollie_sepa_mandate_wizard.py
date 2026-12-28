@@ -79,7 +79,8 @@ class MollieSepaMandateWizard(models.TransientModel):
 
     def action_create_mandate(self):
         self.ensure_one()
-        provider = self.provider_id
+        self.provider_id.check_access("read")
+        provider = self.provider_id.sudo()  # the API key is for system administrators only
         iban = (self.iban or "").replace(" ", "").upper()
         self._check_iban(iban)
         if self.signature_date > fields.Date.context_today(self):

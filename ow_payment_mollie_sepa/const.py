@@ -14,6 +14,10 @@ SEPA_FIRST_PAYMENT_METHOD_CODES = [
     "paybybank",
 ]
 
+# Payment methods whose Mollie mandate is a SEPA mandate. Cards and PayPal have
+# "mdt_" mandates too: the mandate id alone does not make a token a SEPA mandate.
+SEPA_MANDATE_METHOD_CODES = [SEPA_ODOO_METHOD_CODE, *SEPA_FIRST_PAYMENT_METHOD_CODES]
+
 MOLLIE_SEPA_MIN_AMOUNT = 0.01
 # Mollie minimum amounts for a mandate first payment.
 SEPA_MANDATE_DEFAULT_AMOUNT = 0.01
@@ -34,4 +38,12 @@ ACTIVE_LINE_STATES = ("draft", "pending")
 # Max page size allowed by Mollie.
 MOLLIE_LIST_LIMIT = 250
 
-CRON_TIME_MARGIN = 60
+# HTTP client errors that do not mean Mollie refused the payment: timeout, a request
+# with the same idempotency key still being processed, rate limit.
+RETRYABLE_HTTP_STATUSES = (408, 409, 429)
+
+# A cron run resumes where the previous one stopped by skipping what was handled
+# less than this long ago; keep these below the interval of the crons.
+CHARGE_RETRY_MINUTES = 30
+POLL_INTERVAL_MINUTES = 50
+DAILY_CHECK_INTERVAL_MINUTES = 20 * 60

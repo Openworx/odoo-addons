@@ -33,7 +33,7 @@ class AccountMove(models.Model):
                 ("provider_id.code", "=", "mollie"),
                 ("provider_id.sepa_enabled", "=", True),
                 ("provider_id.state", "in", ["enabled", "test"]),
-                ("provider_ref", "=like", "mdt_%"),
+                ("is_sepa_mandate", "=", True),
                 ("active", "=", True),
                 ("sepa_status", "!=", "invalid"),
             ]).filtered(lambda t: t._sepa_is_current_mode())
