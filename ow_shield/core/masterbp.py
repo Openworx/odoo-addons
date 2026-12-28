@@ -448,6 +448,11 @@ def _notify_lockout(ctx, environ):
                     f"{html.escape(url)}</a></p>"
                     f"<p>The submitted password is never logged.</p>"
                 ),
+                chat=f"{ctx['ip']} failed the database master password "
+                     f"{master['max']} times and can no longer manage "
+                     f"databases for {master['minutes']} minutes.\n"
+                     f"{env['waf.event']._instance_line()}",
+                severity="critical",
             )
             cr.commit()
     except Exception:

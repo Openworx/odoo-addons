@@ -10,7 +10,7 @@
 | ow_mcp_oauth | OAuth 2.1 authorization server with Dynamic Client Registration for ow_mcp_server |
 | ow_payment_mollie_sepa | SEPA Direct Debit via Mollie: mandates (online request, printable form), collection batches and automatic booking of invoices. Requires `payment_mollie_official` from [mollie/mollie-odoo](https://github.com/mollie/mollie-odoo/tree/19.0) |
 | ow_report_designer | Drag-and-drop PDF report designer: design documents visually, print them instead of Odoo's standard reports, with built-in templates for quotations, invoices, delivery slips and purchase orders |
-| ow_shield | Web application firewall and security suite: request filtering, brute-force and master-password protection, session control, security scans |
+| ow_shield | Web application firewall and security suite: request filtering, brute-force and master-password protection, session control, alerts on critical changes by e-mail and chat (ntfy, Mattermost, Slack, Google Chat), security scans |
 | ow_security_txt | `/.well-known/security.txt` (RFC 9116) |
 
 One branch per Odoo version (`18.0`, `19.0`, `20.0`). The 19.0 and 20.0 code of `ow_ai`, `ow_mcp_server` and

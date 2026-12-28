@@ -151,8 +151,37 @@ class WafConfig(models.Model):
              "(session cookie lifetime) -- that parameter is shared by every "
              "database on the server and stays under your own control.")
     alert_email = fields.Char(
-        help="Address notified on automatic lockouts (falls back to all internal "
-             "administrators when empty).")
+        help="Address notified on automatic lockouts and critical changes "
+             "(falls back to all internal administrators when empty).")
+
+    # -- critical changes inside Odoo (models/waf_event.py) ----------------
+    watch_admins = fields.Boolean(
+        string="New Administrators", default=True,
+        help="Someone gets administrator rights, by any route: the user "
+             "form, a group, or an inherited group.")
+    watch_api_keys = fields.Boolean(string="New API Keys", default=True)
+    watch_banks = fields.Boolean(
+        string="Bank Accounts", default=True,
+        help="High when an existing account gets another number or holder, or "
+             "becomes trusted for payments. A new, untrusted account is "
+             "medium.")
+    watch_automations = fields.Boolean(
+        string="Automations", default=True,
+        help="Python code or a webhook in a server action, scheduled action "
+             "or automation rule. High when the code connects to other "
+             "servers, runs SQL, touches rights or credentials, or is "
+             "obfuscated.")
+    watch_exports = fields.Boolean(string="Data Exports", default=True)
+    export_alert_rows = fields.Integer(
+        string="Large Export From", default=1000,
+        help="An export of at least this many records is high instead of "
+             "medium. 0 = never.")
+    change_alert_level = fields.Selection(
+        [("medium", "Medium and above"), ("high", "High and above"),
+         ("critical", "Critical only")],
+        string="Send Alerts For", required=True, default="high",
+        help="Every event is recorded under Security Events; this decides "
+             "which ones also send an e-mail and a chat message.")
 
     scan_files = fields.Boolean(
         default=True, string="Scan Add-ons Files",
@@ -192,6 +221,35 @@ class WafConfig(models.Model):
                 "Only one firewall configuration record can exist; it was "
                 "already created at install."))
         return super().create(vals_list)
+
+    def write(self, vals):
+        self._announce_weaker_settings(vals)
+        return super().write(vals)
+
+    def _announce_weaker_settings(self, vals):
+        """Alert the current recipients before protection or alerting is
+        turned down, so that it is never a silent first step."""
+        rank = {"medium": 1, "high": 2, "critical": 3}
+        for rec in self:
+            lines = []
+            if rec.mode == "enforce" and vals.get("mode", "enforce") \
+                    != "enforce":
+                lines.append("Firewall no longer blocks (mode: %s)"
+                             % vals["mode"])
+            for name in ("watch_admins", "watch_api_keys", "watch_banks",
+                         "watch_automations", "watch_exports"):
+                if rec[name] and not vals.get(name, True):
+                    lines.append("No longer watched: %s"
+                                 % rec._fields[name].string)
+            if rank.get(vals.get("change_alert_level"), 0) \
+                    > rank[rec.change_alert_level]:
+                lines.append("Alerts now only for: %s"
+                             % vals["change_alert_level"])
+            if "alert_email" in vals and (vals["alert_email"] or "") \
+                    != (rec.alert_email or ""):
+                lines.append("Alert e-mail address changed")
+            if lines:
+                self.env["waf.event"]._log_settings_change(lines)
 
     @api.constrains("session_idle_minutes")
     def _check_session_idle_minutes(self):
@@ -427,8 +485,19 @@ class WafConfig(models.Model):
             environ.get("HTTP_X_FORWARDED_FOR"),
             iputil.parse_cidrs(self.get_singleton().trusted_proxies))
 
-    def _notify_admins(self, subject, body):
+    def _notify_admins(self, subject, body, chat="", severity="high"):
+        """Queue an alert by e-mail and to every alert channel.
+
+        ``body`` is HTML for the e-mail. ``chat`` is plain text for the
+        channels and must never hold a recovery link: a channel can have many
+        readers, and the link lifts the block for whoever opens it.
+        """
         self.ensure_one()
+        try:
+            with self.env.cr.savepoint():
+                self.env["waf.alert.channel"]._queue(subject, chat, severity)
+        except Exception:
+            _logger.warning("WAF: could not queue chat alert", exc_info=True)
         emails = []
         if self.alert_email:
             emails.append(self.alert_email)
@@ -456,9 +525,11 @@ class WafConfig(models.Model):
 
     @api.model
     def _cron_alerts_flush(self, batch=20):
-        """Send OW Shield mails queued by _notify_admins (bounded delay
-        instead of SMTP inside an attacker-triggered request). Scoped to
-        our own subject prefix: it never touches other mail."""
+        """Send OW Shield mails and chat messages queued by _notify_admins
+        (bounded delay instead of SMTP or HTTP inside an attacker-triggered
+        request). Scoped to our own subject prefix: it never touches other
+        mail."""
+        self.env["waf.alert.message"].sudo()._flush_queue()
         queued = self.env["mail.mail"].sudo().search(
             [("state", "=", "outgoing"),
              ("subject", "=like", "OW Shield:%")],
@@ -609,6 +680,7 @@ class WafConfig(models.Model):
         count = len(expired)
         if expired:
             expired.write({"active": False})
+        self.env["waf.event"]._prune(cfg.retention_days or 30)
         return {"hits": removed, "expired_entries": count}
 
     @api.model

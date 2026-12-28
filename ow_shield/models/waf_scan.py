@@ -147,6 +147,8 @@ class WafScan(models.Model):
                         body="<p>%s</p>" % "; ".join(
                             f.name for f in findings.filtered(
                                 lambda f: f.severity == "critical")),
+                        chat=self.env["waf.event"]._instance_line(),
+                        severity="critical",
                     )
             except Exception:
                 _logger.exception("Security scan failed")

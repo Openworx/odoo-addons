@@ -74,8 +74,34 @@
                         <group string="Inspection &amp; retention">
                             <field name="body_scan_max"/>
                             <field name="retention_days"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Watch critical changes">
+                            <field name="watch_admins"
+                                   widget="boolean_toggle"/>
+                            <field name="watch_api_keys"
+                                   widget="boolean_toggle"/>
+                            <field name="watch_banks"
+                                   widget="boolean_toggle"/>
+                            <field name="watch_automations"
+                                   widget="boolean_toggle"/>
+                            <field name="watch_exports"
+                                   widget="boolean_toggle"/>
+                            <field name="export_alert_rows"
+                                   invisible="not watch_exports"/>
+                        </group>
+                        <group string="Alerts">
                             <field name="alert_email"
                                    placeholder="secops@example.com"/>
+                            <field name="change_alert_level"/>
+                            <div class="text-muted" colspan="2">
+                                Alerts also go to every
+                                <button name="%(action_waf_alert_channel)d"
+                                        type="action" class="btn-link p-0"
+                                        string="alert channel"/>
+                                (ntfy, Mattermost, Slack, Google Chat).
+                            </div>
                         </group>
                     </group>
                     <group>
