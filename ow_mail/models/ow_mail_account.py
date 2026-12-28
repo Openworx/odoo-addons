@@ -13,7 +13,7 @@ from odoo import _, api, fields, models
 from .ow_mail_imap import imap_mbox_quote as _mbox
 from .ow_mail_imap import normalize_recipients as _normalize_recipients
 from .ow_mail_imap import parse_recipients as _parse_recipients
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tools import html_sanitize
 
 _logger = logging.getLogger(__name__)
@@ -36,6 +36,17 @@ NAME_SPECIAL_HINTS = [
     (re.compile(r"^(trash|deleted( items)?|bin)$", re.I), "trash"),
     (re.compile(r"^(archive|all mail)$", re.I), "archive"),
 ]
+
+# Folder kind -> account field pointing at that special folder.
+SPECIAL_FOLDER_FIELDS = {
+    "inbox": "inbox_folder_id",
+    "sent": "sent_folder_id",
+    "drafts": "drafts_folder_id",
+    "archive": "archive_folder_id",
+    "spam": "spam_folder_id",
+    "trash": "trash_folder_id",
+}
+
 
 class OwMailAccount(models.Model):
     """Bridge between the Odoo ORM and an external IMAP/SMTP mailbox.
@@ -227,6 +238,23 @@ class OwMailAccount(models.Model):
         for user in accounts.mapped("user_id"):
             Tag._ensure_default_tags(user)
         return accounts
+
+    @api.constrains(*SPECIAL_FOLDER_FIELDS.values())
+    def _check_special_folders(self):
+        """Special folders must be folders of this very account.
+
+        The ORM does not check read access on the target of a Many2one write
+        and the field ``domain`` only binds the UI, so without this a user
+        could point e.g. ``inbox_folder_id`` at another user's folder over
+        RPC. Code running as superuser (the cron) would then open that
+        folder with the other user's credentials. ``sudo()`` because the
+        offending folder is not readable by the user writing it.
+        """
+        for rec in self.sudo():
+            for field_name in SPECIAL_FOLDER_FIELDS.values():
+                if rec[field_name] and rec[field_name].account_id != rec:
+                    raise ValidationError(_(
+                        "Special folders must belong to the mail account itself."))
 
     # ---------------- IMAP/SMTP connect ----------------
 
@@ -425,7 +453,11 @@ class OwMailAccount(models.Model):
                 conn = acc._imap_connect()
                 try:
                     changed = acc.folder_ids.refresh_counts(conn=conn)
-                    if acc.inbox_folder_id:
+                    # Runs as superuser: never act on a folder of another
+                    # account (rows stored before _check_special_folders, or
+                    # a folder reassigned afterwards) — auto-filing would
+                    # fetch from that account with its owner's credentials.
+                    if acc.inbox_folder_id and acc.inbox_folder_id.account_id == acc:
                         # New-mail detection for inbox
                         if acc.notify_new_mail:
                             self._check_new_mail(acc, conn, imap_utils)
@@ -927,19 +959,22 @@ class OwMailAccount(models.Model):
         name-pattern heuristics (``NAME_SPECIAL_HINTS``) as a fallback for
         servers that omit SPECIAL-USE. This method simply picks the first
         folder of each kind and writes it to the corresponding field if it
-        has changed, avoiding spurious write-triggers.
+        has changed, avoiding spurious write-triggers. A pointer to a folder
+        of another account is cleared; everything goes in a single write so
+        ``_check_special_folders`` only sees the repaired result.
         """
-        for kind, field_name in [
-            ("inbox", "inbox_folder_id"),
-            ("sent", "sent_folder_id"),
-            ("drafts", "drafts_folder_id"),
-            ("archive", "archive_folder_id"),
-            ("spam", "spam_folder_id"),
-            ("trash", "trash_folder_id"),
-        ]:
+        vals = {}
+        for kind, field_name in SPECIAL_FOLDER_FIELDS.items():
+            # sudo: a foreign folder is not readable by the account owner
+            current = self.sudo()[field_name]
             folder = self.folder_ids.filtered(lambda f: f.kind == kind)[:1]
-            if folder and getattr(self, field_name).id != folder.id:
-                self[field_name] = folder.id
+            if folder:
+                if current.id != folder.id:
+                    vals[field_name] = folder.id
+            elif current and current.account_id.id != self.id:
+                vals[field_name] = False
+        if vals:
+            self.write(vals)
 
     # ---------------- Outgoing ----------------
 
