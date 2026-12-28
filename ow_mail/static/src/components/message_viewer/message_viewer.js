@@ -3,19 +3,12 @@
 import { Component, onPatched, useEffect, useRef, useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
 import { owColor } from "../../utils/colors";
+import { messageCsp, remoteAllowed, stripRemote } from "../../utils/mail_html";
 import { SafeModeBanner } from "../safe_mode_banner/safe_mode_banner";
 import { AvatarInitials } from "../avatar_initials/avatar_initials";
 import { MessageSourceDialog } from "../message_source/message_source";
 import { RecordModelPickerDialog } from "../record_picker/record_model_picker";
 import { FormViewDialog } from "@web/views/view_dialogs/form_view_dialog";
-
-const BLANK_PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
-const XLINK_NS = "http://www.w3.org/1999/xlink";
-const URL_ATTRS = ["src", "srcset", "href", "poster", "background",
-                   "data", "action", "formaction", "ping"];
-const REMOTE_SCHEME_RX = /^\s*(?:https?:)?\/\//i;
-const CSS_URL_REMOTE_RX = /url\s*\(\s*(["']?)\s*(?:https?:)?\/\/[^"')]*\1\s*\)/gi;
-const CSS_IMPORT_REMOTE_RX = /@import\s+(?:url\()?\s*["']?(?:https?:)?\/\/[^"');]*["']?\)?\s*;?/gi;
 
 // Shared base CSS for the message-body iframes and the print window.
 // `background:#fff` + `color-scheme:light` pin the body to a light canvas:
@@ -44,144 +37,6 @@ function iframeCss(dark) {
 }
 
 /**
- * Strip external URL references from a CSS string.
- *
- * Removes `@import` rules that reference remote hosts and replaces
- * `url(https?://…)` values with the transparent-GIF placeholder. This
- * prevents tracking/XSS vectors hidden inside `background-image` or
- * `@import` inside inline `style` attributes and `<style>` blocks.
- *
- * @param {string} css - Raw CSS text (inline style value or `<style>` block).
- * @returns {string} CSS with remote `@import` rules removed and remote
- *   `url()` values replaced with a transparent-GIF placeholder.
- */
-function _stripRemoteCss(css) {
-    return css
-        .replace(CSS_IMPORT_REMOTE_RX, "")
-        .replace(CSS_URL_REMOTE_RX, `url("${BLANK_PIXEL}")`);
-}
-
-/**
- * Heuristic to classify an `<img>` element as a tracking pixel.
- *
- * Beacon pixels are almost always 1×1 (or at most a few pixels). The check
- * inspects the `width`/`height` HTML attributes and inline `style` for
- * dimensions ≤ 5 px. This lets `stripRemote` count trackers separately so the
- * SafeModeBanner can say "N tracking pixels blocked" rather than a generic
- * message.
- *
- * Limitation: only inline dimension attributes and `style` are evaluated —
- * computed CSS (e.g. `width` set by a class rule) is not visible here because
- * the element lives in a detached DOMParser document, not a live browser
- * layout. `stripRemote` still blocks the remote URL regardless of this flag.
- *
- * @param {Element} el - A DOM element to test; returns `false` immediately for
- *   non-`<img>` elements.
- * @returns {boolean} `true` when `el` looks like a 1×1 tracking pixel.
- */
-function _isTrackingPixel(el) {
-    if (el.tagName.toLowerCase() !== "img") return false;
-    const w = parseInt(el.getAttribute("width") || "", 10);
-    const h = parseInt(el.getAttribute("height") || "", 10);
-    if ((!isNaN(w) && w <= 5) || (!isNaN(h) && h <= 5)) return true;
-    const style = el.getAttribute("style") || "";
-    return /(?:width|height)\s*:\s*[012345](?:\.\d+)?\s*(?:px|;|$)/i.test(style);
-}
-
-/**
- * Defense-in-depth client-side remote content blocker.
- *
- * Server-side `sanitize_and_detect` (lxml) is the primary detection layer and
- * sets `has_remote_content` on the message. This function is the actual
- * blocking step: it runs at display time, just before the HTML is injected
- * into the iframe srcdoc, so even content that slips through server-side
- * processing never makes an outbound request.
- *
- * The document is parsed with `DOMParser` rather than processed with regex so
- * that attribute boundaries are always respected — naive regex substitution on
- * raw HTML strings leaked the original tracker hostname (see review
- * findings C#2 / C#7).
- *
- * Actions taken per element:
- * - `<link>`, `<object>`, `<embed>` with remote URLs: URL attributes removed.
- * - All other elements: remote URLs in `src`, `srcset`, `href`, `poster`,
- *   `background`, `data`, `action`, `formaction`, `ping`, and SVG
- *   `xlink:href` are replaced with `BLANK_PIXEL`.
- * - Inline `style` attributes and `<style>` blocks: processed by
- *   `_stripRemoteCss` to remove `@import` rules and `url()` references.
- *
- * @param {string} html - Raw HTML string (message body).
- * @returns {{ html: string, trackers: number, remoteItems: number }}
- *   `html` is the scrubbed HTML; `trackers` counts heuristically identified
- *   tracking pixels; `remoteItems` counts all other blocked resources.
- */
-function stripRemote(html) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    let trackers = 0;
-    let remoteItems = 0;
-    const markBlocked = (el, isTracker) => {
-        el.setAttribute("data-ow-blocked", "1");
-        if (isTracker) trackers += 1;
-        else remoteItems += 1;
-    };
-    for (const el of doc.querySelectorAll("*")) {
-        const tag = el.tagName.toLowerCase();
-        // Drop externally-fetched structural tags entirely
-        if (tag === "link" || tag === "object" || tag === "embed") {
-            const anyUrl = el.getAttribute("href") || el.getAttribute("src") ||
-                           el.getAttribute("data") || "";
-            if (REMOTE_SCHEME_RX.test(anyUrl)) {
-                markBlocked(el, false);
-                el.removeAttribute("href");
-                el.removeAttribute("src");
-                el.removeAttribute("data");
-            }
-            continue;
-        }
-        let didBlock = false;
-        // URL-bearing attrs in the HTML namespace
-        for (const attr of URL_ATTRS) {
-            // A hyperlink only fetches when the user clicks it — that is
-            // navigation, not remote *content*. Blocking it (like Gmail
-            // never does) made every link in safe mode dead.
-            if (attr === "href" && tag === "a") continue;
-            const val = el.getAttribute(attr);
-            if (val && REMOTE_SCHEME_RX.test(val)) {
-                el.setAttribute(attr, BLANK_PIXEL);
-                didBlock = true;
-            }
-        }
-        // SVG xlink:href
-        const xlink = el.getAttributeNS(XLINK_NS, "href");
-        if (xlink && REMOTE_SCHEME_RX.test(xlink)) {
-            el.setAttributeNS(XLINK_NS, "href", BLANK_PIXEL);
-            didBlock = true;
-        }
-        // Inline style="background-image:url(...)"
-        const style = el.getAttribute("style");
-        if (style && /url\s*\(/i.test(style)) {
-            const scrubbed = _stripRemoteCss(style);
-            if (scrubbed !== style) {
-                el.setAttribute("style", scrubbed);
-                didBlock = true;
-            }
-        }
-        if (didBlock) markBlocked(el, _isTrackingPixel(el));
-    }
-    // <style> blocks: rewrite remote @import and url()
-    for (const styleEl of doc.querySelectorAll("style")) {
-        const css = styleEl.textContent || "";
-        const scrubbed = _stripRemoteCss(css);
-        if (scrubbed !== css) {
-            styleEl.textContent = scrubbed;
-            remoteItems += 1;
-        }
-    }
-    const outHtml = doc.body ? doc.body.innerHTML : doc.documentElement.outerHTML;
-    return { html: outHtml, trackers, remoteItems };
-}
-
-/**
  * Main message-reading component for `ow_mail`.
  *
  * Displays a single email (or a collapsed thread) fetched live from IMAP.
@@ -195,12 +50,13 @@ function stripRemote(html) {
  *
  * **Safe mode / remote content blocking**
  *
- * When `has_remote_content` is `true` and the sender is not trusted,
- * `stripRemote()` rewrites all remote URLs to a transparent-GIF placeholder
+ * Unless the sender is trusted, the document gets a CSP that makes the browser
+ * refuse remote content (`messageCsp`), whether or not the server detected any.
+ * `stripRemote()` also rewrites remote URLs to a transparent-GIF placeholder
  * before the body is written to the iframe.  The `SafeModeBanner` shows above
  * the iframe in this state.  The user has two escapes:
- * - "Show once" (`onShowOnce`) — sets `local.showRemote = true` for this
- *   session only; not persisted.
+ * - "Show once" (`onShowOnce`) — sets `show_remote` on this message object;
+ *   not persisted, and gone when the message is opened again.
  * - "Always trust" (`onTrustSender`) — calls the server `trust_sender` action
  *   which persists an `ow.mail.trusted.sender` record for the sender's domain.
  *   On the next open the server returns `trusted: true` and `stripRemote` is
@@ -227,12 +83,11 @@ export class MessageViewer extends Component {
      * Reactive state:
      * - `this.state` — alias for `this.mail.state` via `useState`; changes
      *   here propagate to the shared service store.
-     * - `this.local` — component-local state: `showRemote` (session-only
-     *   remote-content override) and `expandedThread` (map of message key →
-     *   boolean for thread collapse/expand).
+     * - `this.local` — component-local state: `expandedThread` (map of message
+     *   key → boolean for thread collapse/expand).
      *
      * Effects:
-     * - First `useEffect` on `[selectedMessage, showRemote]`: re-renders the
+     * - First `useEffect` on `[selectedMessage, show_remote]`: re-renders the
      *   main iframe body whenever the displayed message or the remote-content
      *   toggle changes.  Skipped in thread view (each thread iframe is managed
      *   by `_renderThreadIframes`).
@@ -249,18 +104,18 @@ export class MessageViewer extends Component {
         this.action = useService("action");
         this.dialog = useService("dialog");
         this.state = useState(this.mail.state);
-        this.local = useState({ showRemote: false, expandedThread: {},
+        this.local = useState({ expandedThread: {},
                                 headExpanded: false });
         this.iframeRef = useRef("iframe");
 
         useEffect(
-            (msg, showRemote) => {
+            (msg) => {
                 this.local.headExpanded = false;
                 if (!this.isThreadView) {
-                    this.renderBody(msg, showRemote);
+                    this.renderBody(msg);
                 }
             },
-            () => [this.state.selectedMessage, this.local.showRemote,
+            () => [this.state.selectedMessage, remoteAllowed(this.state.selectedMessage),
                    this.state.darkMode]
         );
 
@@ -387,11 +242,10 @@ export class MessageViewer extends Component {
      * Called from `onPatched` after every DOM patch so that iframes which just
      * became visible (because the user expanded a message row) receive their
      * `srcdoc`.  The method is idempotent: elements whose `dataset.rendered`
-     * is already `"1"` are skipped, avoiding redundant re-injection.
+     * already matches are skipped, avoiding redundant re-injection.
      *
-     * Safe-mode stripping is applied per-message: if `has_remote_content` is
-     * set and neither `local.showRemote` nor `tm.trusted` is truthy, the body
-     * is passed through `stripRemote` before injection.
+     * Safe mode is applied per message: each iframe gets the CSP that fits
+     * its own message.
      *
      * After the iframe loads, its height is clamped to
      * `[100 px, 600 px]` based on the inner document's `scrollHeight` to
@@ -402,14 +256,17 @@ export class MessageViewer extends Component {
             const key = `${tm.folder_id}:${tm.uid}`;
             if (!this.local.expandedThread[key]) continue;
             const el = document.querySelector(`[data-thread-iframe="${key}"]`);
-            const renderKey = this.state.darkMode ? "dark" : "light";
+            const allowRemote = remoteAllowed(tm);
+            const renderKey = (this.state.darkMode ? "dark" : "light") +
+                (allowRemote ? "-remote" : "");
             if (!el || el.dataset.rendered === renderKey) continue;
             el.dataset.rendered = renderKey;
             let html = tm.html || `<pre>${(tm.text || "").replace(/</g, "&lt;")}</pre>`;
-            if (tm.has_remote_content && !this.local.showRemote && !tm.trusted) {
-                html = stripRemote(html).html;
+            if (!allowRemote) {
+                html = stripRemote(html);
             }
             const doc = `<!doctype html><html><head><meta charset="utf-8"/>
+                ${messageCsp(allowRemote)}
                 <base target="_blank"/>
                 <style>${iframeCss(this.state.darkMode)}</style>
                 </head><body>${html}</body></html>`;
@@ -445,8 +302,8 @@ export class MessageViewer extends Component {
      * `/ow_mail/message` endpoint; (2) the iframe stays in the same origin,
      * which is required for `contentWindow.print()` in `onPrint`.
      *
-     * When safe mode is active (`has_remote_content && !showRemote && !trusted`)
-     * the body is passed through `stripRemote` before injection.
+     * Unless remote content is allowed for this message, the CSP in the
+     * document blocks it and `stripRemote` blanks what it recognises.
      *
      * A hidden `ow-print-header` div (with From/To/Subject/Date) is embedded
      * in the document so that printing the iframe produces a complete header
@@ -455,16 +312,16 @@ export class MessageViewer extends Component {
      * @param {{ html?: string, text?: string, has_remote_content?: boolean,
      *           trusted?: boolean, subject?: string, from_name?: string,
      *           from_email?: string, to?: string, cc?: string,
-     *           date?: string }} msg - The selected message object.
-     * @param {boolean} showRemote - Whether the user has allowed remote content
-     *   for this session (set by `onShowOnce`).
+     *           show_remote?: boolean, date?: string }} msg - The selected
+     *   message object.
      */
-    renderBody(msg, showRemote) {
+    renderBody(msg) {
         const iframe = this.iframeRef.el;
         if (!iframe || !msg) return;
         let html = msg.html || `<pre>${(msg.text || "").replace(/</g, "&lt;")}</pre>`;
-        if (msg.has_remote_content && !showRemote && !msg.trusted) {
-            html = stripRemote(html).html;
+        const allowRemote = remoteAllowed(msg);
+        if (!allowRemote) {
+            html = stripRemote(html);
         }
         const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) =>
             ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -478,6 +335,7 @@ export class MessageViewer extends Component {
                 ${printDate ? `<div><strong>Date:</strong> ${esc(printDate)}</div>` : ""}
             </div>`;
         const doc = `<!doctype html><html><head><meta charset="utf-8"/>
+            ${messageCsp(allowRemote)}
             <base target="_blank"/>
             <style>
                 ${iframeCss(this.state.darkMode)}
@@ -570,37 +428,56 @@ export class MessageViewer extends Component {
     }
 
     /**
-     * Allow remote content for this viewing session only.
+     * Whether to show the Safe Mode banner for a message.
      *
-     * Sets `local.showRemote = true`, which causes the reactive `useEffect` on
-     * `selectedMessage` / `showRemote` to re-fire and re-render the body
-     * without calling `stripRemote`.  The preference is not persisted — it
-     * resets the next time a message is opened.
+     * @param {object} msg
+     * @returns {boolean}
      */
-    onShowOnce() {
-        this.local.showRemote = true;
+    isRemoteBlocked(msg) {
+        return Boolean(msg.has_remote_content) && !remoteAllowed(msg);
+    }
+
+    /**
+     * Mark messages of the current view as allowed to load remote content.
+     * The selected message can also be in the thread, as a separate object.
+     *
+     * @param {(m: object) => boolean} match
+     */
+    _allowRemote(match) {
+        for (const m of [this.state.selectedMessage, ...(this.state.threadMessages || [])]) {
+            if (m && match(m)) m.show_remote = true;
+        }
+    }
+
+    /**
+     * Allow remote content for this message only.
+     *
+     * Kept on the message object rather than on this component: the component
+     * lives on while the reader goes from mail to mail, so a flag here would
+     * switch Safe Mode off for every message opened afterwards.
+     *
+     * @param {object} [msg] - Defaults to the selected message.
+     */
+    onShowOnce(msg = this.state.selectedMessage) {
+        if (!msg) return;
+        this._allowRemote((m) => m.folder_id === msg.folder_id && m.uid === msg.uid);
     }
 
     /**
      * Permanently trust the sender and re-render with remote content visible.
      *
-     * Trust chain:
-     * 1. Calls the `trust_sender` action via `this.mail.runAction`, which
-     *    POSTs to `/ow_mail/message/action`.
-     * 2. The server creates an `ow.mail.trusted.sender` record scoped to the
-     *    current user.
-     * 3. `local.showRemote` is set to `true` so the current view re-renders
-     *    immediately without waiting for the next message open.
-     * 4. On the next open, the server sees the trust record and returns
-     *    `trusted: true` on the message object, so `stripRemote` is skipped
-     *    entirely at the source.
+     * The `trust_sender` action creates an `ow.mail.trusted.sender` record for
+     * the current user, so from the next open on the server returns
+     * `trusted: true`. The messages of this sender that are open now are
+     * allowed right away.
+     *
+     * @param {object} [msg] - Defaults to the selected message.
      */
-    async onTrustSender() {
-        const m = this.state.selectedMessage;
-        if (!m) return;
-        await this.mail.runAction(m.folder_id, [m.uid], "trust_sender",
-            { emails: [m.from_email] });
-        this.local.showRemote = true;
+    async onTrustSender(msg = this.state.selectedMessage) {
+        if (!msg) return;
+        await this.mail.runAction(msg.folder_id, [msg.uid], "trust_sender",
+            { emails: [msg.from_email] });
+        this._allowRemote((m) => m.from_email === msg.from_email);
     }
 
     /**
@@ -887,12 +764,16 @@ export class MessageViewer extends Component {
      */
     _printThreadView() {
         const messages = [];
+        // One document, so one policy: remote content only prints when it is
+        // allowed for every message in it.
+        let allowRemote = true;
         for (const tm of this.state.threadMessages || []) {
             const key = `${tm.folder_id}:${tm.uid}`;
             if (!this.local.expandedThread[key]) continue;
 
             const iframe = document.querySelector(`[data-thread-iframe="${key}"]`);
             let bodyHtml = "";
+            allowRemote = allowRemote && remoteAllowed(tm);
 
             try {
                 bodyHtml = iframe?.contentDocument?.body?.innerHTML || "";
@@ -924,6 +805,7 @@ export class MessageViewer extends Component {
             <html>
                 <head>
                     <meta charset="utf-8"/>
+                    ${messageCsp(allowRemote)}
                     <title>${this._escapeHtml(this.threadSubject || "Print message")}</title>
                     <style>
                         body {

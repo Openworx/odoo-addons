@@ -4,96 +4,10 @@ import { Component, useState, useRef, onMounted, onWillDestroy } from "@odoo/owl
 import { useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
 import { RecipientInput } from "./recipient_input";
+import { sanitizeComposeHtml } from "../../utils/mail_html";
 
 /** Milliseconds between silent draft autosaves of a dirty compose window. */
 const AUTOSAVE_INTERVAL_MS = 30000;
-
-/**
- * Tags stripped entirely from user-composed HTML before sending.
- * Their mere presence in the compose body can execute, navigate, or fetch
- * remote content if a regression in server-side `sanitize_and_detect` ever
- * lets them through. The compose `contenteditable` lives in the Odoo
- * same-origin context (not in a sandboxed iframe), so this is the last
- * defence before `innerHTML` insertion. Mirrors `models/ow_mail_imap.py`
- * `_DROP_TAGS` but tuned for the editing context (`style` is allowed for
- * inline formatting via `execCommand`).
- */
-const _DROP_TAGS = new Set([
-    "script", "iframe", "object", "embed", "link", "meta", "base",
-    "form", "frame", "frameset",
-]);
-
-/**
- * URL schemes that execute code and must never appear in URL-bearing
- * attributes. Matches `javascript:`, `vbscript:`, and `file:` (with
- * optional leading whitespace).
- */
-const _DANGER_SCHEME_RX = /^\s*(?:javascript|vbscript|file):/i;
-
-/**
- * Distinguishes dangerous `data:` URIs (anything that is not an image) from
- * safe ones. A `data:image/...` URI is allowed (inline images); all other
- * `data:` subtypes (HTML, scripts, SVG-with-scripts, etc.) are stripped.
- */
-const _DATA_NONIMAGE_RX = /^\s*data:(?!image\/)/i;
-
-/**
- * HTML attributes that can carry URLs and therefore must be checked against
- * `_DANGER_SCHEME_RX` and `_DATA_NONIMAGE_RX` before the message is sent.
- */
-const _URL_ATTRS = ["src", "srcset", "href", "action", "formaction",
-                    "data", "poster", "background", "ping"];
-
-/**
- * Strip executable content from user-composed HTML before sending.
- *
- * Uses `DOMParser` rather than regex so that nested or malformed HTML is
- * handled correctly by the browser's own parser. The following vectors are
- * blocked:
- *
- * - **Script tags** and other dangerous elements (`_DROP_TAGS`): `<script>`,
- *   `<iframe>`, `<object>`, `<embed>`, `<link>`, `<meta>`, `<base>`,
- *   `<form>`, `<frame>`, `<frameset>` — removed entirely including children.
- * - **Event handlers** (`on*` attributes): stripped from every element.
- * - **Dangerous URL schemes**: `javascript:`, `vbscript:`, and `file:` in
- *   URL-bearing attributes (`_URL_ATTRS`) are removed.
- * - **`data:` non-image URIs**: `data:text/html`, `data:application/...`,
- *   `data:image/svg+xml` with embedded scripts, etc. are removed; plain
- *   `data:image/*` URIs (inline images) are preserved.
- * - **`<meta>` redirects** and **`<link>` external stylesheets**: removed via
- *   `_DROP_TAGS`.
- *
- * @param {string} html - Raw HTML from the `contenteditable` compose body.
- * @returns {string} Sanitized `innerHTML` of the parsed document body, safe
- *   to insert into the DOM or transmit as the message body.
- */
-function _sanitizeComposeHtml(html) {
-    if (!html) return "";
-    const doc = new DOMParser().parseFromString(String(html), "text/html");
-    const drop = [];
-    for (const el of doc.querySelectorAll("*")) {
-        const tag = el.tagName.toLowerCase();
-        if (_DROP_TAGS.has(tag)) {
-            drop.push(el);
-            continue;
-        }
-        // Strip event-handler attrs (on*).
-        for (const attr of [...el.attributes]) {
-            if (attr.name.toLowerCase().startsWith("on")) {
-                el.removeAttribute(attr.name);
-            }
-        }
-        // Block dangerous URL schemes in URL-bearing attrs.
-        for (const a of _URL_ATTRS) {
-            const v = el.getAttribute(a);
-            if (v && (_DANGER_SCHEME_RX.test(v) || _DATA_NONIMAGE_RX.test(v))) {
-                el.removeAttribute(a);
-            }
-        }
-    }
-    for (const el of drop) el.remove();
-    return doc.body ? doc.body.innerHTML : "";
-}
 
 /**
  * Floating, minimizable compose window component.
@@ -108,8 +22,8 @@ function _sanitizeComposeHtml(html) {
  * from Odoo's built-in WYSIWYG editor, which requires a real `fields.Html`
  * record backed by an ORM model.
  *
- * `_sanitizeComposeHtml` is called on send and draft save to strip any XSS
- * content the user may have pasted into the body from an external source.
+ * That div is part of the Odoo page, not of a sandboxed iframe, so the initial
+ * body (quoted mail, reopened draft) always goes through `sanitizeComposeHtml`.
  */
 export class ComposeWindow extends Component {
     static template = "ow_mail.ComposeWindow";
@@ -151,7 +65,7 @@ export class ComposeWindow extends Component {
      *
      * `onMounted` positions the window and populates the initial body by
      * writing `this.mail.defaultBody()` (or the pre-filled `win.body`) into
-     * the `contenteditable` via `_sanitizeComposeHtml` to guard against
+     * the `contenteditable` via `sanitizeComposeHtml` to guard against
      * pre-filled bodies that may contain unsafe HTML (e.g. quoted replies).
      */
     setup() {
@@ -170,7 +84,7 @@ export class ComposeWindow extends Component {
         this._dragCount = 0;
         onMounted(() => {
             if (this.bodyRef.el) {
-                this.bodyRef.el.innerHTML = _sanitizeComposeHtml(this.props.win.body);
+                this.bodyRef.el.innerHTML = sanitizeComposeHtml(this.props.win.body);
             }
         });
         // Silent periodic autosave — the service skips pristine/empty/busy
@@ -429,12 +343,9 @@ export class ComposeWindow extends Component {
     }
 
     /**
-     * Sanitize the body, then delegate to the mail service to send the
-     * message via SMTP and append to the Sent folder.
-     *
-     * Sanitization (`_sanitizeComposeHtml`) happens here, immediately before
-     * the payload leaves the browser, to strip any XSS content the user may
-     * have pasted. Does nothing if the "To" field is empty.
+     * Sync the body, then delegate to the mail service to send the message
+     * via SMTP and append to the Sent folder. Does nothing if the "To" field
+     * is empty.
      *
      * @async
      */
@@ -445,10 +356,7 @@ export class ComposeWindow extends Component {
     }
 
     /**
-     * Sanitize the body and save a draft via the mail service.
-     *
-     * Sanitization runs before the payload is serialized so that the stored
-     * draft body is already clean.
+     * Sync the body and save a draft via the mail service.
      *
      * @async
      */
