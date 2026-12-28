@@ -17,3 +17,4 @@ from . import test_fetch_literals
 from . import test_folder_names
 from . import test_recipients
 from . import test_special_folders
+from . import test_send_attachment
