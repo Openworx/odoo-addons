@@ -127,7 +127,29 @@ def decode_header_value(value):
     try:
         return str(make_header(decode_header(value)))
     except Exception:
-        return value
+        return str(value)
+
+
+def _header_id(msg, name):
+    """Return an identifier header (Message-ID, Content-ID, ...) as a string.
+
+    For a header with raw 8-bit bytes Python returns a ``Header`` object, which
+    has no string methods.
+    """
+    return str(msg.get(name) or "").strip()
+
+
+def part_cid(part):
+    """Return the Content-ID of a part, without the angle brackets."""
+    return _header_id(part, "Content-ID").strip("<>").strip()
+
+
+def _part_filename(part):
+    """Return the file name the sender gave a part, or ``""``."""
+    try:
+        return decode_header_value(part.get_filename())
+    except ValueError:  # e.g. a NUL in the charset of an RFC 2231 file name
+        return ""
 
 
 _QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -214,9 +236,9 @@ def parse_envelope(msg):
         "to": _addrs(msg.get("To")),
         "cc": _addrs(msg.get("Cc")),
         "reply_to": decode_header_value(msg.get("Reply-To") or ""),
-        "message_id": (msg.get("Message-ID") or "").strip(),
-        "in_reply_to": (msg.get("In-Reply-To") or "").strip(),
-        "references": (msg.get("References") or "").strip(),
+        "message_id": _header_id(msg, "Message-ID"),
+        "in_reply_to": _header_id(msg, "In-Reply-To"),
+        "references": _header_id(msg, "References"),
         "date": dt,
     }
 
@@ -233,6 +255,10 @@ def walk_parts(msg):
     Recursion is capped at ``_MAX_MIME_DEPTH`` so a malicious sender cannot
     DoS a worker with a deeply nested multipart payload (default Python
     recursion limit ~1000 → uncaught RecursionError aborts the request).
+
+    A ``message/*`` part (a forwarded mail, a delivery report) is one
+    attachment. Python parses its content as well, but walking into it would
+    present the text of the attached mail as the text of this one.
     """
     def _walk(part, prefix, depth):
         if depth > _MAX_MIME_DEPTH:
@@ -241,15 +267,18 @@ def walk_parts(msg):
                 _MAX_MIME_DEPTH,
             )
             return
+        section = ".".join(prefix) if prefix else "1"
+        if part.get_content_maintype() == "message":
+            yield part, section, "attachment"
+            return
         if part.is_multipart():
             for i, child in enumerate(part.get_payload(), start=1):
                 yield from _walk(child, prefix + [str(i)], depth + 1)
             return
-        section = ".".join(prefix) if prefix else "1"
         ctype = part.get_content_type()
         disp = str(part.get("Content-Disposition", "")).lower()
-        filename = decode_header_value(part.get_filename()) or ""
-        cid = (part.get("Content-ID") or "").strip("<>").strip()
+        filename = _part_filename(part)
+        cid = part_cid(part)
         if ctype == "text/plain" and "attachment" not in disp and not filename:
             kind = "text"
         elif ctype == "text/html" and "attachment" not in disp and not filename:
@@ -260,11 +289,70 @@ def walk_parts(msg):
             kind = "attachment"
         yield part, section, kind
 
-    if msg.is_multipart():
-        for i, child in enumerate(msg.get_payload(), start=1):
-            yield from _walk(child, [str(i)], 1)
-    else:
-        yield from _walk(msg, [], 1)
+    yield from _walk(msg, [], 0)
+
+
+def part_payload(part):
+    """Return the content of a leaf part as bytes, ready to be saved.
+
+    ``get_payload(decode=True)`` returns ``None`` for ``message/*`` parts,
+    because Python has parsed them into message objects; those are written out
+    again unchanged.
+    """
+    if part.get_content_maintype() != "message" or not part.is_multipart():
+        return part.get_payload(decode=True) or b""
+    try:
+        # No re-folding of long headers: keep the attached mail as it was sent
+        policy = part.policy.clone(max_line_length=None)
+        data = b"\n".join(m.as_bytes(policy=policy) for m in part.get_payload())
+    except Exception:
+        data = part.as_string().encode("utf-8", "replace")
+    # Not allowed for message/rfc822 (RFC 2046), but some mailers do it. The
+    # parser then sees the encoded text as a mail without headers.
+    if str(part.get("Content-Transfer-Encoding", "")).strip().lower() == "base64":
+        try:
+            data = base64.b64decode(data)
+        except ValueError:
+            pass
+    return data
+
+
+def part_filename(part, default="attachment"):
+    """Return the file name of an attachment.
+
+    An attached mail often has none; its subject is more useful than
+    "attachment", and without ``.eml`` no mail program will open it.
+    """
+    filename = _part_filename(part)
+    if filename:
+        return filename
+    if part.get_content_type() in ("message/rfc822", "message/global"):
+        inner = part.get_payload(0) if part.is_multipart() else {}
+        subject = str(decode_header_value(inner.get("Subject")))
+        subject = re.sub(r'[\s\x00-\x1f/\\:*?"<>|]+', " ", subject).strip(" .")
+        return f"{subject[:100] or 'message'}.eml"
+    return default
+
+
+def _part_text(part):
+    """Return the text of a part, whatever charset it claims to be in.
+
+    The charset is chosen by the sender and may not exist (``x-unknown``,
+    ``unknown-8bit``). Showing a few wrong characters is better than not being
+    able to open the message.
+    """
+    payload = part.get_payload(decode=True) or b""
+    try:
+        declared = part.get_content_charset()
+    except ValueError:
+        declared = None
+    for charset, errors in ((declared, "replace"),
+                            ("utf-8", "strict"), ("cp1252", "replace")):
+        try:
+            return payload.decode(charset or "utf-8", errors)
+        except (LookupError, ValueError):
+            continue
+    return ""
 
 
 def extract_parts(msg):
@@ -274,27 +362,18 @@ def extract_parts(msg):
     atts = []
     for part, section, kind in walk_parts(msg):
         ctype = part.get_content_type()
-        filename = decode_header_value(part.get_filename()) or ""
-        cid = (part.get("Content-ID") or "").strip("<>").strip()
+        cid = part_cid(part)
         if kind == "text" and not text:
-            try:
-                text = part.get_content()
-            except Exception:
-                payload = part.get_payload(decode=True) or b""
-                text = payload.decode(part.get_content_charset() or "utf-8", "replace")
+            text = _part_text(part)
         elif kind == "html" and not html:
-            try:
-                html = part.get_content()
-            except Exception:
-                payload = part.get_payload(decode=True) or b""
-                html = payload.decode(part.get_content_charset() or "utf-8", "replace")
+            html = _part_text(part)
         elif kind == "inline":
             inline.append({"cid": cid, "section": section, "mimetype": ctype,
-                           "filename": filename or cid or "inline"})
+                           "filename": part_filename(part, cid or "inline")})
         elif kind == "attachment":
             atts.append({"section": section, "mimetype": ctype,
-                         "filename": filename or "attachment",
-                         "size": len(part.get_payload(decode=True) or b"")})
+                         "filename": part_filename(part),
+                         "size": len(part_payload(part))})
     return text, html, inline, atts
 
 
@@ -317,21 +396,29 @@ def _ics_parse_dt(value, params, default_tz=None):
     A ``TZID`` parameter names a timezone for local date-times. If a
     ``default_tz`` is provided, it is used for local date-times without a
     ``TZID`` (floating time). All date-times are converted to UTC.
-    Returns ``None`` or the raw value string on parse failure rather than
-    raising, so a malformed calendar part does not abort rendering the rest
-    of the message.
+    Returns ``None`` for anything that is not an existing date and time, so a
+    malformed calendar part does not abort rendering the rest of the message
+    and no invalid value ends up in a calendar event.
     """
+    try:
+        return _ics_dt_to_iso(value, params, default_tz)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _ics_dt_to_iso(value, params, default_tz):
+    """Do the work of ``_ics_parse_dt``; raises on dates that do not exist."""
     if not value:
         return None
     v = value.strip()
     # Date-only (VALUE=DATE): 20260418
     if params.get("VALUE", "").upper() == "DATE" or (len(v) == 8 and v.isdigit()):
         if len(v) == 8 and v.isdigit():
-            return f"{v[0:4]}-{v[4:6]}-{v[6:8]}"
+            return datetime.strptime(v, "%Y%m%d").date().isoformat()
     # 20260418T140000 or 20260418T140000Z
     m = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$", v)
     if not m:
-        return v
+        return None
 
     y, mo, d, hh, mm, ss, z = m.groups()
     dt = datetime(int(y), int(mo), int(d), int(hh), int(mm), int(ss))
@@ -400,8 +487,7 @@ def extract_invite(msg, default_tz=None):
     if not ics_part:
         return None
     try:
-        payload = ics_part.get_payload(decode=True) or b""
-        text = payload.decode(ics_part.get_content_charset() or "utf-8", "replace")
+        text = _part_text(ics_part)
     except Exception:
         return None
 
@@ -862,7 +948,8 @@ def fetch_envelopes(conn, uids):
         keywords = [f for f in flags_str.split() if f and not f.startswith("\\")]
         hdrs = email.message_from_bytes(header_bytes)
         env = parse_envelope(hdrs)
-        has_att = bool(re.search(r'"attachment"', meta, re.I))
+        has_att = bool(re.search(
+            r'"attachment"|\("message"\s+"(?:rfc822|global)"', meta, re.I))
         results.append({
             "uid": int(m_uid.group(1)),
             "subject": env["subject"] or "(no subject)",
