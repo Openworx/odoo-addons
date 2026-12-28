@@ -3,6 +3,7 @@ import logging
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
+import psycopg2
 import requests
 
 from odoo import _, api, Command, fields, models
@@ -63,13 +64,45 @@ class PaymentProvider(models.Model):
         return "test" if self.state == "test" else "live"
 
     @api.model
-    def _sepa_commit(self, processed=1):
+    def _sepa_commit(self, processed=1, remaining=None):
         """Commit progress, except in tests: once a request reached Mollie the
-        Odoo side must never be rolled back. Return the remaining cron time.
+        Odoo side must never be rolled back. Return the remaining cron time in
+        seconds, 0 when the job must stop. Odoo runs the job again as soon as
+        possible while `remaining` records are left.
         """
         if odoo_module.current_test:
             return float("inf")
-        return self.env["ir.cron"]._commit_progress(processed)
+        return self.env["ir.cron"]._commit_progress(processed, remaining=remaining)
+
+    @api.model
+    def _sepa_run_checks(self, *checks):
+        """Call a method on every record, one commit per record, until the cron
+        time is up. Every record is stamped with `sepa_last_check`, also when the
+        check failed, so the next run continues with the other records.
+
+        :param checks: tuples of (recordset, method name)
+        """
+        self._sepa_commit(0, remaining=sum(len(records) for records, _method in checks))
+        for records, method in checks:
+            for record in records:
+                record = record.with_prefetch()
+                try:
+                    with self.env.cr.savepoint():
+                        getattr(record, method)()
+                except Exception as e:  # noqa: B902
+                    _logger.exception("SEPA check %s of %s failed: %s", method, record, e)
+                try:
+                    with self.env.cr.savepoint():
+                        record.sepa_last_check = fields.Datetime.now()
+                except psycopg2.OperationalError:
+                    _logger.info("%s was updated by another process; checked again later", record)
+                if not self._sepa_commit():
+                    return
+
+    @api.model
+    def _sepa_check_due_domain(self, minutes):
+        limit = fields.Datetime.now() - timedelta(minutes=minutes)
+        return ["|", ("sepa_last_check", "=", False), ("sepa_last_check", "<", limit)]
 
     @api.model
     def _sepa_get_enabled_providers(self, company=None):
@@ -304,34 +337,19 @@ class PaymentProvider(models.Model):
             ("state", "=", "pending"),
             ("provider_reference", "=like", "tr_%"),
             ("create_date", ">=", cutoff),
-        ])
-        for tx in transactions:
-            try:
-                with self.env.cr.savepoint():
-                    tx._sepa_refresh()
-            except Exception as e:  # noqa: B902
-                _logger.exception(
-                    "SEPA refresh of transaction %s failed: %s", tx.reference, e
-                )
-            if self._sepa_commit() < const.CRON_TIME_MARGIN:
-                break
+            *self._sepa_check_due_domain(const.POLL_INTERVAL_MINUTES),
+        ], order="sepa_last_check ASC NULLS FIRST, id")
+        self._sepa_run_checks((transactions, "_sepa_refresh"))
         return True
 
     def _sepa_cron_sync_mandates(self):
+        due = self._sepa_check_due_domain(const.DAILY_CHECK_INTERVAL_MINUTES)
+        order = "sepa_last_check ASC NULLS FIRST, id"
         tokens = self.env["payment.token"].sudo().search([
-            ("provider_code", "=", "mollie"),
-            ("provider_ref", "=like", "mdt_%"),
+            ("is_sepa_mandate", "=", True),
             ("active", "=", True),
-        ]).filtered(lambda t: t._sepa_is_current_mode())
-        for token in tokens:
-            try:
-                with self.env.cr.savepoint():
-                    token._sepa_sync()
-            except Exception as e:  # noqa: B902
-                _logger.exception(
-                    "SEPA mandate sync failed for token %s: %s", token.id, e
-                )
-            self._sepa_commit()
+            *due,
+        ], order=order).filtered(lambda t: t._sepa_is_current_mode())
 
         # First payments whose mandate Mollie created after processing.
         orphans = self.env["payment.transaction"].sudo().search([
@@ -341,9 +359,8 @@ class PaymentProvider(models.Model):
             ("state", "in", ("authorized", "done")),
             ("payment_method_code", "in", const.SEPA_FIRST_PAYMENT_METHOD_CODES),
             ("create_date", ">=", fields.Datetime.now() - timedelta(days=30)),
-        ], limit=50)
-        orphans._sepa_backfill_mandate_token()
-        self._sepa_commit()
+            *due,
+        ], order=order)
 
         # Chargebacks can follow up to 8 weeks later.
         collected = self.env["payment.transaction"].sudo().search([
@@ -352,15 +369,13 @@ class PaymentProvider(models.Model):
             ("sepa_batch_line_id", "!=", False),
             ("provider_reference", "=like", "tr_%"),
             ("last_state_change", ">=", fields.Datetime.now() - timedelta(days=60)),
-        ])
-        for tx in collected:
-            try:
-                with self.env.cr.savepoint():
-                    tx._sepa_refresh()
-            except Exception as e:  # noqa: B902
-                _logger.exception("SEPA chargeback check of %s failed: %s", tx.reference, e)
-            if self._sepa_commit() < const.CRON_TIME_MARGIN:
-                break
+            *due,
+        ], order=order)
+        self._sepa_run_checks(
+            (tokens, "_sepa_sync"),
+            (orphans, "_sepa_backfill_mandate_token"),
+            (collected, "_sepa_refresh"),
+        )
         return True
 
     def _sepa_cron_auto_collect(self):

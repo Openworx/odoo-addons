@@ -1,9 +1,10 @@
 # License LGPL-3.0 or later (https://www.gnu.org/licenses/lgpl-3.0).
 import logging
 
+import requests
 from markupsafe import Markup
 
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import format_amount
 
@@ -45,6 +46,10 @@ class PaymentTransaction(models.Model):
     sepa_amount_charged_back = fields.Monetary(
         string="Charged Back Amount", currency_field="currency_id",
         copy=False, readonly=True,
+    )
+    sepa_last_check = fields.Datetime(
+        string="Last SEPA Check", copy=False, readonly=True,
+        help="Last time the scheduled actions fetched this payment from Mollie.",
     )
 
     def _mollie_prepare_payment_request_payload(self):
@@ -253,7 +258,7 @@ class PaymentTransaction(models.Model):
             older = self.env["payment.token"].sudo().search([
                 ("partner_id", "child_of", partner.id),
                 ("provider_id", "=", token.provider_id.id),
-                ("provider_ref", "=like", "mdt_%"),
+                ("is_sepa_mandate", "=", True),
                 ("id", "!=", token.id),
             ])
             if older:
@@ -297,7 +302,11 @@ class PaymentTransaction(models.Model):
                 line.batch_id._check_auto_state()
 
     def _sepa_charge_with_token(self):
-        """Same as `_charge_with_token`, with an idempotency key."""
+        """Same as `_charge_with_token`, with an idempotency key, and without an
+        error when Mollie may have accepted the payment: the transaction then
+        stays in draft for `_sepa_recover`. An error would release the invoice for
+        a second direct debit.
+        """
         for tx in self:
             tx._ensure_provider_is_not_disabled()
             tx._log_sent_message()
@@ -306,14 +315,40 @@ class PaymentTransaction(models.Model):
                     mollie_idempotency_key=tx.reference
                 )._send_payment_request()
             except ValidationError as e:
-                tx._set_error(str(e))
+                if tx.provider_reference or tx._sepa_is_outcome_unknown(e):
+                    _logger.warning(
+                        "SEPA: no usable answer from Mollie for %s, recovered later: %s",
+                        tx.reference, e,
+                    )
+                else:
+                    tx._set_error(str(e))
 
-    def _sepa_recover(self):
+    @api.model
+    def _sepa_is_outcome_unknown(self, error):
+        """Return whether the payment may exist at Mollie despite the error.
+
+        `payment.provider._send_api_request` raises the same ValidationError for a
+        lost connection and for a refusal; the original exception is its context.
+        """
+        cause = error.__cause__ or error.__context__
+        if not isinstance(cause, requests.exceptions.RequestException):
+            return False  # raised by Odoo before anything was sent
+        if cause.response is None:
+            return True  # timeout or connection error
+        status = cause.response.status_code
+        return status >= 500 or status in const.RETRYABLE_HTTP_STATUSES
+
+    def _sepa_recover(self, resend=True):
         """Link a payment whose response was lost, or resend the request with
         the same idempotency key.
+
+        :param bool resend: False to only look the payment up at Mollie.
         """
         for tx in self:
-            if tx.state != "draft" or tx.provider_reference or not tx.sepa_request_sent:
+            if tx.state != "draft" or not tx.sepa_request_sent:
+                continue
+            if tx.provider_reference:
+                tx._sepa_refresh()
                 continue
             customer_id = tx.token_id.mollie_customer_id
             found = None
@@ -326,8 +361,25 @@ class PaymentTransaction(models.Model):
                 _logger.info("SEPA: recovered Mollie payment %s for %s", found["id"], tx.reference)
                 tx.provider_reference = found["id"]
                 tx._process("mollie", found)
-            else:
-                tx._sepa_charge_with_token()
+            elif resend:
+                # The invoice may have been paid since the first attempt.
+                reason = tx._sepa_get_resend_blocking_reason()
+                if reason:
+                    tx._set_canceled(reason)
+                else:
+                    tx._sepa_charge_with_token()
+
+    def _sepa_get_resend_blocking_reason(self):
+        self.ensure_one()
+        line = self.sepa_batch_line_id
+        if not line:
+            return False
+        reason = line._sepa_get_blocking_reason(line.invoice_id, exclude_line=line)
+        if not reason and self.currency_id.compare_amounts(
+            self.amount, line.invoice_id.amount_residual
+        ) > 0:
+            reason = _("The open amount of the invoice is now lower than this direct debit.")
+        return reason
 
     def _sepa_log_failure_note(self):
         for tx in self:

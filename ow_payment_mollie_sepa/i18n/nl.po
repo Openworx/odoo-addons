@@ -1500,3 +1500,47 @@ msgstr ""
 msgid ""
 "{{ (object.company_id or user.company_id).name }}: SEPA direct debit mandate"
 msgstr "{{ (object.company_id or user.company_id).name }}: machtiging SEPA-incasso"
+
+#. module: ow_payment_mollie_sepa
+#. odoo-python
+#: code:addons/ow_payment_mollie_sepa/models/mollie_sepa_batch_line.py:0
+msgid "No confirmation from Mollie yet; checked again on the next run. The invoice is not debited twice."
+msgstr "Nog geen bevestiging van Mollie; wordt bij de volgende ronde opnieuw gecontroleerd. De factuur wordt niet dubbel geïncasseerd."
+
+#. module: ow_payment_mollie_sepa
+#. odoo-python
+#: code:addons/ow_payment_mollie_sepa/models/payment_transaction.py:0
+msgid "The open amount of the invoice is now lower than this direct debit."
+msgstr "Het openstaande bedrag van de factuur is nu lager dan deze incasso."
+
+#. module: ow_payment_mollie_sepa
+#. odoo-python
+#: code:addons/ow_payment_mollie_sepa/models/res_partner.py:0
+msgid "Only accountants can sync SEPA mandates."
+msgstr "Alleen boekhouders kunnen SEPA-machtigingen synchroniseren."
+
+#. module: ow_payment_mollie_sepa
+#: model:ir.model.fields,field_description:ow_payment_mollie_sepa.field_payment_token__sepa_last_check
+#: model:ir.model.fields,field_description:ow_payment_mollie_sepa.field_payment_transaction__sepa_last_check
+msgid "Last SEPA Check"
+msgstr "Laatste SEPA-controle"
+
+#. module: ow_payment_mollie_sepa
+#: model:ir.model.fields,help:ow_payment_mollie_sepa.field_payment_token__sepa_last_check
+msgid "Last time the scheduled action synced this mandate from Mollie."
+msgstr "Laatste keer dat de geplande actie deze machtiging met Mollie synchroniseerde."
+
+#. module: ow_payment_mollie_sepa
+#: model:ir.model.fields,help:ow_payment_mollie_sepa.field_payment_transaction__sepa_last_check
+msgid "Last time the scheduled actions fetched this payment from Mollie."
+msgstr "Laatste keer dat de geplande acties deze betaling bij Mollie ophaalden."
+
+#. module: ow_payment_mollie_sepa
+#: model:ir.model.fields,field_description:ow_payment_mollie_sepa.field_mollie_sepa_batch_line__last_attempt
+msgid "Last Attempt"
+msgstr "Laatste poging"
+
+#. module: ow_payment_mollie_sepa
+#: model:ir.model.fields,help:ow_payment_mollie_sepa.field_mollie_sepa_batch_line__last_attempt
+msgid "Last time the scheduled action tried to send this direct debit."
+msgstr "Laatste keer dat de geplande actie deze incasso probeerde te versturen."

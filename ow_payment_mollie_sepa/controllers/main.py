@@ -31,7 +31,7 @@ class MollieSepaMandateController(http.Controller):
             mandate = mandate.sudo().search([
                 ("partner_id", "child_of", partner.id),
                 ("provider_id", "=", provider.id),
-                ("provider_ref", "=like", "mdt_%"),
+                ("is_sepa_mandate", "=", True),
                 ("active", "=", True),
                 ("sepa_status", "!=", "invalid"),
             ], order="create_date desc, id desc").filtered(lambda t: t._sepa_is_current_mode())[:1]

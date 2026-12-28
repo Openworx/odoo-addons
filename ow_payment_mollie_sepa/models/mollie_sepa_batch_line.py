@@ -60,6 +60,10 @@ class MollieSepaBatchLine(models.Model):
         "payment.transaction", string="Payment Transaction", readonly=True, copy=False
     )
     message = fields.Char(readonly=True)
+    last_attempt = fields.Datetime(
+        readonly=True, copy=False,
+        help="Last time the scheduled action tried to send this direct debit.",
+    )
     mollie_test_url = fields.Char(related="transaction_id.mollie_test_url", string="Mollie Test Link")
 
     @api.constrains("amount", "invoice_id")
@@ -140,7 +144,7 @@ class MollieSepaBatchLine(models.Model):
             with self.env.cr.savepoint():
                 line.transaction_id._sepa_recover()
                 line._sepa_sync_state_from_transaction()
-            Provider._sepa_commit()
+            Provider._sepa_commit(0)
             return
 
         # 1. Prepare and commit.
@@ -171,24 +175,33 @@ class MollieSepaBatchLine(models.Model):
                 return
             transaction = line._sepa_create_transaction(token)
             line.write({"transaction_id": transaction.id, "message": False})
-        Provider._sepa_commit()
+        Provider._sepa_commit(0)
 
         # 2. Send and commit.
         with self.env.cr.savepoint():
             transaction._sepa_charge_with_token()
             line._sepa_sync_state_from_transaction()
-        Provider._sepa_commit()
+        Provider._sepa_commit(0)
 
     def _sepa_sync_state_from_transaction(self):
         for line in self.sudo():
             tx = line.transaction_id
-            if not tx or tx.state == "draft":
+            if not tx:
+                continue
+            if tx.state == "draft":
+                line.message = _(
+                    "No confirmation from Mollie yet; checked again on the next run. "
+                    "The invoice is not debited twice."
+                )
                 continue
             if tx.state in ("done", "cancel", "error"):
                 if not tx.is_post_processed:
                     tx._post_process()
             else:
-                line.write({"state": const.LINE_STATE_MAPPING.get(tx.state, "pending")})
+                line.write({
+                    "state": const.LINE_STATE_MAPPING.get(tx.state, "pending"),
+                    "message": False,
+                })
 
     def _sepa_create_transaction(self, token):
         self.ensure_one()

@@ -48,8 +48,7 @@ class ResPartner(models.Model):
                 continue
             mandates = Token.sudo().search([
                 ("partner_id", "child_of", partner.commercial_partner_id.id),
-                ("provider_code", "=", "mollie"),
-                ("provider_ref", "=like", "mdt_%"),
+                ("is_sepa_mandate", "=", True),
                 ("active", "=", True),
             ])
             partner.sepa_token_ids = mandates
@@ -152,12 +151,14 @@ class ResPartner(models.Model):
     def action_sync_sepa_mandates(self):
         """Sync mandates for partners that already have a Mollie customer."""
         self.ensure_one()
+        if not (self.env.su or self.env.user.has_group("account.group_account_manager")):
+            raise AccessError(_("Only accountants can sync SEPA mandates."))
         partner = self.commercial_partner_id
         providers = self.env["payment.provider"]._sepa_get_enabled_providers(
             company=partner.company_id or self.env.company
         ) or self.env["payment.provider"]._sepa_get_enabled_providers()
         synced = self.env["payment.token"]
-        for provider in providers:
+        for provider in providers.sudo():  # the API key is for system administrators only
             customer_id = provider._sepa_get_customer(partner)
             if not customer_id:
                 continue
@@ -179,7 +180,6 @@ class ResPartner(models.Model):
             "view_mode": "list,form",
             "domain": [
                 ("partner_id", "child_of", self.commercial_partner_id.id),
-                ("provider_code", "=", "mollie"),
-                ("provider_ref", "=like", "mdt_%"),
+                ("is_sepa_mandate", "=", True),
             ],
         }

@@ -4,6 +4,8 @@ import logging
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
+from .. import const
+
 _logger = logging.getLogger(__name__)
 
 
@@ -90,16 +92,31 @@ class PaymentToken(models.Model):
         string="Consumer Account (IBAN)", groups="account.group_account_invoice",
     )
     is_sepa_mandate = fields.Boolean(
-        string="SEPA Mandate", compute="_compute_is_sepa_mandate"
+        string="SEPA Mandate", compute="_compute_is_sepa_mandate",
+        search="_search_is_sepa_mandate",
+    )
+    sepa_last_check = fields.Datetime(
+        string="Last SEPA Check", copy=False, readonly=True,
+        help="Last time the scheduled action synced this mandate from Mollie.",
     )
 
-    @api.depends("provider_code", "provider_ref")
+    @api.depends("provider_code", "provider_ref", "payment_method_code")
     def _compute_is_sepa_mandate(self):
         for token in self:
             token.is_sepa_mandate = (
                 token.provider_code == "mollie"
                 and (token.provider_ref or "").startswith("mdt_")
+                and token.payment_method_code in const.SEPA_MANDATE_METHOD_CODES
             )
+
+    def _search_is_sepa_mandate(self, operator, value):
+        if operator != "in":
+            return NotImplemented
+        return [
+            ("provider_code", "=", "mollie"),
+            ("provider_ref", "=like", "mdt_%"),
+            ("payment_method_code", "in", const.SEPA_MANDATE_METHOD_CODES),
+        ]
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -133,10 +150,11 @@ class PaymentToken(models.Model):
     @api.model
     def _get_sepa_token_for_partner(self, partner, provider):
         """Return the partner company's best mandate: valid first, then newest."""
+        provider = provider.sudo()  # the API key is for system administrators only
         tokens = self.sudo().search([
             ("partner_id", "child_of", partner.commercial_partner_id.id),
             ("provider_id", "=", provider.id),
-            ("provider_ref", "=like", "mdt_%"),
+            ("is_sepa_mandate", "=", True),
             ("active", "=", True),
             ("sepa_status", "!=", "invalid"),
         ], order="create_date desc, id desc").filtered(lambda t: t._sepa_is_current_mode())
