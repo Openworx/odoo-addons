@@ -222,7 +222,8 @@ class TestRecordLink(TransactionCase):
         self.assertEqual(message.ow_mail_message_id, "<orig-1@acme.test>")
         self.assertIn("Help with order", message.body)
         self.assertEqual(message.author_id, sender)
-        self.assertIn(sender, target.message_partner_ids)
+        # a follower would get every later message on the record by email
+        self.assertNotIn(sender, target.message_partner_ids)
 
     def test_attach_includes_attachments(self):
         target = self.env["res.partner"].create({"name": "Attach Co"})

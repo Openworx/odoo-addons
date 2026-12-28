@@ -252,6 +252,10 @@ class OwMailRecordLink(models.AbstractModel):
         duplicates (Message-ID first, legacy uid/folder pair second), posts
         via ``message_post`` and stamps the source identifiers on the new
         ``mail.message``. Returns that message.
+
+        The sender does not become a follower of the record: a follower gets
+        every later message on it by email, and nobody chose that here. Who
+        should be kept informed can be added in the chatter.
         """
         uid = int(uid)
         if model_name not in self.env:
@@ -314,8 +318,6 @@ class OwMailRecordLink(models.AbstractModel):
             "ow_mail_folder_id": folder.id,
             "ow_mail_message_id": envelope.get("message_id") or False,
         })
-        if author:
-            record.message_subscribe(partner_ids=author.ids)
         return message
 
     @api.model

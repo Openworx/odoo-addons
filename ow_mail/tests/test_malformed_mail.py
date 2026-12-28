@@ -3,7 +3,7 @@
 pass for the message it is attached to."""
 import base64
 import email
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from odoo.tests import TransactionCase, tagged
 
@@ -140,3 +140,35 @@ class TestMalformedMail(TransactionCase):
         part = self._attached(email.message_from_bytes(out.as_bytes()))
         self.assertEqual(imap_utils.part_filename(part), "fwd.eml")
         self.assertEqual(imap_utils.part_payload(part), INNER)
+
+
+@tagged("post_install", "-at_install", "ow_mail")
+class TestSenderIsNoFollower(TransactionCase):
+
+    def test_sender_gets_no_later_messages(self):
+        user = self.env.ref("base.user_admin")
+        user.partner_id.email = "admin@ow.test"
+        account = self.env["ow.mail.account"].create({
+            "name": "A", "email": "demo@ow.test", "user_id": user.id,
+            "imap_host": "imap.ow.test", "imap_login": "x", "imap_password": "x",
+            "smtp_host": "smtp.ow.test",
+        })
+        folder = self.env["ow.mail.folder"].create({
+            "account_id": account.id, "name": "INBOX", "full_path": "INBOX",
+            "kind": "inbox",
+        })
+        sender, record = self.env["res.partner"].create([
+            {"name": "Kim", "email": "kim@acme.test"}, {"name": "Case"}])
+        Link = self.env["ow.mail.record.link"].with_user(user)
+        raw = _with_attached_mail().as_bytes()
+        with patch.object(type(Link), "_fetch_raw", lambda s, folder, uid: raw):
+            message = Link.attach_email(
+                folder.with_user(user), 1, "res.partner", record.id)
+        # still filed under the sender's name, with the attached mail as a file
+        self.assertEqual(message.author_id, sender)
+        self.assertEqual(message.attachment_ids.mapped("name"), ["Inner subject.eml"])
+        self.assertNotIn("INNER HTML", message.body)
+        self.assertNotIn(sender, record.message_partner_ids)
+        later = record.with_user(user).message_post(
+            body="internal", message_type="comment", subtype_xmlid="mail.mt_comment")
+        self.assertNotIn(sender, later.sudo().notified_partner_ids)
