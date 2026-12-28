@@ -50,6 +50,9 @@ Features:
         "web.assets_backend": [
             "ow_mail/static/src/**/*",
         ],
+        "web.assets_unit_tests": [
+            "ow_mail/static/tests/**/*",
+        ],
     },
     "images": ["static/description/screenshot.png"],
     "installable": True,
