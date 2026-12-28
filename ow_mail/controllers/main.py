@@ -17,6 +17,7 @@ stopped only by the model ACL.
 import email
 import logging
 import re
+from html import escape
 from urllib.parse import quote
 
 from odoo import _, http
@@ -299,14 +300,28 @@ def _rewrite_inline(html, folder_id, uid, inline_parts):
     part's Content-ID is replaced with an absolute Odoo URL so the browser
     fetches it through the ``/ow_mail/inline`` route, which re-authenticates
     and streams the part bytes safely.
+
+    Runs on HTML that is already sanitized, and a Content-ID is chosen by the
+    sender. It must therefore never be used as a replacement *template* (``re``
+    would turn ``\\074`` into ``<``), and it is percent-encoded in the URL.
     """
+    urls = {}
     for inline in inline_parts:
         cid = inline.get("cid")
         if not cid:
             continue
-        url = f"/ow_mail/inline/{folder_id}/{uid}/{cid}"
-        html = re.sub(rf"cid:{re.escape(cid)}", url, html, flags=re.I)
-    return html
+        url = f"/ow_mail/inline/{folder_id}/{uid}/{quote(cid, safe='@')}"
+        # As written, HTML-escaped, percent-encoded as lxml does for src and
+        # href, and percent-encoded in full (RFC 2392)
+        for form in (cid, escape(cid), quote(cid, safe="@"),
+                     escape(quote(cid, safe="@/:=?;#%&,+!*'()"), quote=False)):
+            urls.setdefault(form.lower(), url)
+    if not urls:
+        return html
+    # Longest first: "img1" must not match the start of "img10".
+    forms = "|".join(re.escape(f) for f in sorted(urls, key=len, reverse=True))
+    return re.sub(rf"cid:({forms})", lambda m: urls.get(m[1].lower(), m[0]),
+                  html, flags=re.I)
 
 
 def _trusted_sender_scope(user_id):

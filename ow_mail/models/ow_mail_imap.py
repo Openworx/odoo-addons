@@ -30,14 +30,38 @@ _DROP_TAGS = frozenset({
 # _DANGER_SCHEME_RX and inspected for remote-content detection.
 _URL_ATTRS = (
     "href", "src", "action", "formaction", "data", "poster",
-    "background", "ping", "{http://www.w3.org/1999/xlink}href",
+    "background", "ping", "srcset", "lowsrc", "dynsrc",
+    # lxml.html keeps the prefix as part of the name
+    "xlink:href", "{http://www.w3.org/1999/xlink}href",
 )
+# SVG animation can set the href of another element while the mail is shown.
+_SVG_ANIMATION_TAGS = frozenset({
+    "animate", "set", "animatetransform", "animatemotion",
+})
+_SVG_ANIMATION_ATTRS = ("from", "to", "by", "values")
+_SVG_CSS_ATTRS = frozenset({
+    "fill", "stroke", "filter", "mask", "clip-path", "cursor",
+    "marker", "marker-start", "marker-mid", "marker-end",
+})
 
 _DANGER_SCHEME_RX = re.compile(r"^\s*(?:javascript|vbscript|file):", re.I)
 # data: is only allowed for image payloads (inline pixels). Block text/html,
 # application/*, etc. which can carry script in Content-Type.
 _DATA_NONIMAGE_RX = re.compile(r"^\s*data:(?!image/)", re.I)
-_REMOTE_URL_RX = re.compile(r"^\s*(?:https?:)?//", re.I)
+# ``http:host`` without slashes is remote too when the page itself is on https.
+_REMOTE_URL_RX = re.compile(r"^\s*(?:https?:|//)", re.I)
+_C0_AND_SPACE = "".join(map(chr, range(0x21)))
+
+
+def _normalize_url(value):
+    """Return ``value`` the way a browser reads it before parsing the URL.
+
+    Browsers drop tabs and newlines anywhere, drop control characters and
+    spaces at the ends, and read a backslash as a slash. Without this,
+    ``http:\\\\host``, ``/\\host`` and ``java&#9;script:`` pass unnoticed.
+    """
+    value = re.sub(r"[\t\n\r]", "", value).strip(_C0_AND_SPACE)
+    return value.replace("\\", "/")
 
 
 def imap_mbox_quote(name):
@@ -65,10 +89,27 @@ _CSS_BEHAVIOR_RX = re.compile(r"behavior\s*:\s*url[^;]*;?", re.I)
 _CSS_URL_JS_RX = re.compile(
     r"""url\s*\(\s*['"]?\s*(?:javascript|vbscript):[^)]*\)""", re.I,
 )
-_CSS_IMPORT_REMOTE_RX = re.compile(
-    r"""@import\s+(?:url\()?\s*['"]?(?:https?:)?//""", re.I,
-)
-_CSS_URL_REMOTE_RX = re.compile(r"""url\s*\(\s*['"]?\s*(?:https?:)?//""", re.I)
+_CSS_COMMENT_RX = re.compile(r"/\*.*?(?:\*/|$)", re.S)
+_CSS_ESCAPE_RX = re.compile(r"\\(?:([0-9a-f]{1,6})(?:\r\n|\s)?|(\r\n|.))", re.I | re.S)
+# Any absolute URL, whichever function or at-rule it is in: url(), image-set(),
+# src(), a bare string in @import. A false positive only shows the banner.
+_CSS_REMOTE_RX = re.compile(r"""https?:|["'(]\s*//""", re.I)
+
+
+def _css_loads_remote(css):
+    """Whether CSS names a remote URL, after undoing escapes and comments.
+
+    ``u\\72l(…)`` and ``@im\\port`` are valid spellings of ``url(…)`` and
+    ``@import``.
+    """
+    def unescape(m):
+        if m[1]:
+            code = int(m[1], 16)
+            return chr(code) if 0 < code < 0x110000 else "\ufffd"
+        return "" if m[2] in ("\n", "\r\n", "\f") else m[2]
+
+    css = _CSS_ESCAPE_RX.sub(unescape, _CSS_COMMENT_RX.sub(" ", css))
+    return bool(_CSS_REMOTE_RX.search(re.sub(r"[\t\n\r]", "", css).replace("\\", "/")))
 
 
 def decode_header_value(value):
@@ -435,10 +476,7 @@ def _sanitize_css(css):
     css = _CSS_MOZ_BINDING_RX.sub("", css)
     css = _CSS_BEHAVIOR_RX.sub("", css)
     css = _CSS_URL_JS_RX.sub("url()", css)
-    has_remote = bool(
-        _CSS_IMPORT_REMOTE_RX.search(css) or _CSS_URL_REMOTE_RX.search(css)
-    )
-    return css, has_remote
+    return css, _css_loads_remote(css)
 
 
 def sanitize_and_detect(html_body):
@@ -523,21 +561,38 @@ def sanitize_and_detect(html_body):
         for attr_name in list(el.attrib):
             if attr_name.lower().startswith("on"):
                 del el.attrib[attr_name]
+        # SVG presentation attrs (fill, filter, mask, …) take CSS values
+        has_remote = has_remote or any(
+            "(" in val and _css_loads_remote(val)
+            for name, val in el.attrib.items()
+            if name in _SVG_CSS_ATTRS
+        )
         # URL-bearing attrs
-        for attr_name in _URL_ATTRS:
+        url_attrs = _URL_ATTRS
+        if local_tag in _SVG_ANIMATION_TAGS:
+            url_attrs += _SVG_ANIMATION_ATTRS
+        for attr_name in url_attrs:
             if attr_name not in el.attrib:
                 continue
-            val = el.attrib[attr_name]
+            val = _normalize_url(el.attrib[attr_name])
             if not val:
                 continue
-            if _DATA_NONIMAGE_RX.match(val) or _DANGER_SCHEME_RX.match(val):
+            # Attributes that hold a list of URLs
+            if attr_name == "srcset":
+                urls = re.split(r"[\s,]+", val)
+            elif attr_name in _SVG_ANIMATION_ATTRS:
+                urls = val.split(";")
+            else:
+                urls = [val]
+            if any(_DATA_NONIMAGE_RX.match(u) or _DANGER_SCHEME_RX.match(u)
+                   for u in urls):
                 del el.attrib[attr_name]
                 continue
             # A plain hyperlink is user-initiated navigation, not
             # auto-fetched remote content — it must not trigger the
             # safe-mode banner (nor be neutered by it client-side).
-            if _REMOTE_URL_RX.match(val) and not (
-                    local_tag == "a" and attr_name == "href"):
+            if any(map(_REMOTE_URL_RX.match, urls)) and not (
+                    local_tag == "a" and attr_name.endswith("href")):
                 has_remote = True
         # Inline style
         style = el.attrib.get("style")

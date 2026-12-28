@@ -335,6 +335,8 @@
             background: var(--ow-surface);
         }
         .o-ow-compose-body {
+            // Quoted mail cannot draw outside the editor, whatever its CSS.
+            contain: paint;
             min-height: 180px;
             outline: none;
             font-size: 0.92rem;
