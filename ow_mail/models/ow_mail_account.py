@@ -1041,9 +1041,15 @@ class OwMailAccount(models.Model):
         msg.set_content(plain or "")
         msg.add_alternative(full_html or "<p></p>", subtype="html")
         for att in attachments or []:
+            maintype = att.get("maintype", "application")
+            subtype = att.get("subtype", "octet-stream")
+            if maintype in ("message", "multipart"):
+                # These may not be base64-encoded (RFC 2046); as a plain file
+                # an attached mail arrives intact, and .eml still opens it.
+                maintype, subtype = "application", "octet-stream"
             msg.add_attachment(att["content"],
-                               maintype=att.get("maintype", "application"),
-                               subtype=att.get("subtype", "octet-stream"),
+                               maintype=maintype,
+                               subtype=subtype,
                                filename=att.get("filename", "attachment"))
         return msg
 
