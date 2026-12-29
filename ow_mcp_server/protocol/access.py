@@ -159,9 +159,10 @@ def _writes_to_blocked_model(env, model_name, fname):
         if BLOCKLIST_RE.match(current) or \
                 _writes_to_blocked_model(env, current, hop):
             return True
-        current = env[current]._fields[hop].comodel_name
-        if not current:
+        hop_field = env[current]._fields[hop]
+        if not hop_field.relational:
             return False
+        current = hop_field.comodel_name
     return False
 
 
@@ -333,6 +334,9 @@ def _assert_model_exposed(env, model_name, dotted):
             f'Domain traversal reaches blocked model {model_name!r} '
             f'via {dotted!r}.'
         )
+    # A filter answers questions about the model as well as a read does, so
+    # its read permission, required groups and Odoo ACL apply too.
+    check_model_access(env, model_name, 'read')
     if not env['ow.mcp.model.access'].sudo().search_count(
         [('model_name', '=', model_name)], limit=1,
     ):
@@ -376,14 +380,10 @@ def _walk_domain_path(env, model_name, dotted, strict_root=False):
             if not ma:
                 return None
         else:
-            # Non-root hop: traversal into another model. Require an MA row;
-            # otherwise the dotted path could reach data whose MCP allow-list
-            # was never consulted.
-            if not ma:
-                raise AccessError(
-                    f'Domain traverses into {current!r} which is not '
-                    f'exposed via MCP (path: {dotted!r}).'
-                )
+            # Non-root hop: traversal into another model. Require that this
+            # user may read it through MCP; otherwise the dotted path could
+            # reach data whose MCP allow-list was never consulted.
+            _assert_model_exposed(env, current, dotted)
         allow = ma.allowed_fields() if ma else None
         if allow is not None and hop not in allow:
             raise AccessError(

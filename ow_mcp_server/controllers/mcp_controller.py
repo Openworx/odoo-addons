@@ -82,11 +82,14 @@ class MCPController(http.Controller):
 
         client_ip = _effective_client_ip()
         if authfail.is_throttled(client_ip):
+            if not authfail.should_report_throttled(client_ip):
+                return self._auth_throttled(cfg)
             return self._audit_and_return(
                 cfg, self._auth_throttled(cfg), t0, user_id=None,
                 method=None, tool_name=None, success=False,
                 error_code=jsonrpc.AUTH_REQUIRED,
-                error_message='auth throttled',
+                error_message='auth throttled; further attempts in the '
+                              'next minute are not logged',
             )
 
         uid = self._authenticate()
@@ -161,6 +164,20 @@ class MCPController(http.Controller):
                 cfg, resp, t0, user_id=uid, method=None, tool_name=None,
                 success=False, error_code=jsonrpc.INVALID_REQUEST,
                 error_message='batch / non-object request rejected',
+                payload_bytes=payload_bytes,
+            )
+
+        if not _has_valid_params(msg):
+            resp_body = jsonrpc.error(
+                msg.get('id'), jsonrpc.INVALID_PARAMS,
+                'Invalid params: `params` and `params.arguments` must be '
+                'JSON objects.',
+            )
+            return self._audit_and_return(
+                cfg, self._json(resp_body, 200, cfg=cfg), t0, user_id=uid,
+                method=msg.get('method'), success=False,
+                error_code=jsonrpc.INVALID_PARAMS,
+                error_message=_error_message(resp_body),
                 payload_bytes=payload_bytes,
             )
 
@@ -475,6 +492,12 @@ class MCPController(http.Controller):
 
 
 # -- helpers -----------------------------------------------------------------
+
+def _has_valid_params(message):
+    params = message.get('params') or {}
+    return isinstance(params, dict) and \
+        isinstance(params.get('arguments') or {}, dict)
+
 
 _WRITE_TOOLS = ('create_record', 'update_record', 'delete_record')
 
