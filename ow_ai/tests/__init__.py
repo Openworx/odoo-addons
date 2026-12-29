@@ -11,6 +11,7 @@ from . import (
     test_message_mapping,
     test_models,
     test_provider_client,
+    test_review_fixes,
     test_schema,
     test_secrets,
     test_security,

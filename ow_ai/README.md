@@ -141,6 +141,9 @@ data. Their `ir.config_parameter` rows (`ow_ai.monthly_budget`,
   A secret stored in a field with an unrelated name is not recognised;
   protect it with field `groups`. All other field-level security is
   Odoo's own.
+- **Dates and times.** A datetime the assistant writes must carry a UTC
+  offset; without one it is refused, because it would be saved as UTC and
+  end up one or two hours off.
 - **Access groups.** *AI User* (implied by every internal user) can chat
   with agents; *AI Manager* additionally configures agents, tools,
   skills and prompts and gets *Reports > Sessions/Jobs/Usage*. The

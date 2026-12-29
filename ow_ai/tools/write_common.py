@@ -17,6 +17,7 @@ one2many is refused outright regardless of ``readonly``; only many2many
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 from html import escape
 
@@ -24,8 +25,10 @@ from odoo import Command
 from odoo import fields as odoo_fields
 from odoo.exceptions import AccessError
 from odoo.fields import Domain
+from odoo.orm.domains import DomainAnd
 
 from ..utils.access import check_model_access, is_secret_field
+from .dates import arithmetic_zone
 
 _X2M_COMMAND_KEYS = frozenset({'link', 'unlink', 'clear', 'set'})
 _UNWRITABLE_TYPES = ('binary', 'image', 'properties')
@@ -142,19 +145,34 @@ def resolve_selection(field, env, value):
     raise ValueError(f"'{field.name}': '{value}' is not a valid option.")
 
 
-def resolve_date(field, value):
-    """A date/datetime write value, parsed from an ISO-ish string."""
+def resolve_date(env, field, value):
+    """A date/datetime write value, parsed from an ISO-ish string.
+
+    A datetime needs a UTC offset: the tools return local time with one
+    (``serialize_value``), while Odoo stores UTC. Without it "14:00" would
+    silently be saved as 14:00 UTC, one or two hours off for the user, so
+    the value is refused with the spelling that means that local time.
+    """
     if value in (None, False, ''):
         return False
     try:
         if field.type == 'date':
             parsed = odoo_fields.Date.to_date(value)
         else:
-            parsed = odoo_fields.Datetime.to_datetime(value)
+            local = None
+            parsed = dt.datetime.fromisoformat(value)
+            if parsed.tzinfo is not None:
+                parsed = parsed.astimezone(dt.timezone.utc).replace(tzinfo=None, microsecond=0)
+            else:
+                local = parsed.replace(tzinfo=arithmetic_zone(env.tz)).isoformat(timespec='seconds')
     except Exception:  # noqa: BLE001 - normalise any parse error to an LLM-safe message
         raise ValueError(f"'{field.name}': invalid {field.type} value {value!r}.") from None
     if parsed is None:
         raise ValueError(f"'{field.name}': invalid {field.type} value {value!r}.")
+    if field.type == 'datetime' and local:
+        raise ValueError(
+            f"'{field.name}': {value!r} has no UTC offset. Use '{local}' if it is local time in {env.tz}, "
+            f"or the write_value of compute_date.")
     return parsed
 
 
@@ -260,6 +278,18 @@ def is_trivial_domain(parsed_domain):
     if not parsed_domain:  # Domain.__bool__ is False exactly for the TRUE domain
         return True
     return any(parsed_domain == Domain(literal) for literal in _TRIVIAL_DOMAIN_LITERALS)
+
+
+def names_record_ids(parsed_domain):
+    """True for a domain that spells out the ids to match, e.g. ``[('id', 'in', [7])]``.
+
+    Such a domain is not too broad by accident, even when those happen to be
+    all the records there are.
+    """
+    conditions = parsed_domain.children if isinstance(parsed_domain, DomainAnd) else [parsed_domain]
+    return any(
+        getattr(condition, 'field_expr', None) == 'id' and condition.operator in ('=', 'in') and condition.value
+        for condition in conditions)
 
 
 # -- links / notifications ------------------------------------------------

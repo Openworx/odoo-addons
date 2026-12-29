@@ -45,6 +45,10 @@ _STRIP_ATTR_NAMES = {'style', 'background', 'poster', 'srcset', 'ping', 'formact
 # and C0 control characters or spaces at either end.
 _URL_TAB_NEWLINE = re.compile(r'[\t\n\r]')
 _URL_TRIMMED_CHARS = ''.join(chr(code) for code in range(0x21))
+# The routes an image in an answer may load: a browser requests its address by
+# itself, so a route that does something (``/web/session/logout``) must not be
+# reachable that way.
+_IMAGE_PATH_RE = re.compile(r'/web/(?:image|content|static)(?:/|$)')
 
 
 # -- public API --------------------------------------------------------
@@ -170,13 +174,14 @@ def strip_exfiltration(html: str, base_url: str | None = None) -> str:
 
     def is_kept_img(el):
         src = (el.get('src') or '').strip()
-        if not src:
-            return False
-        if src.startswith('/web/') or src.startswith('/ow_ai/'):
-            return True
         if base_web_prefix and src.startswith(base_web_prefix):
-            return True
-        return False
+            src = src[len(base_web_prefix) - len('/web/'):]
+        internal = internal_href(src)
+        if internal is None:
+            return False
+        # `..` (also as %2e%2e) is resolved by the browser: /web/image/../session/logout
+        path = _URL_TAB_NEWLINE.sub('', urllib.parse.unquote(urllib.parse.urlsplit(internal).path)).replace('\\', '/')
+        return bool(_IMAGE_PATH_RE.match(path)) and '..' not in path.split('/')
 
     for anchor in list(wrapper.iter('a')):
         href = (anchor.get('href') or '').strip()
