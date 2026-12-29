@@ -130,11 +130,17 @@ data. Their `ir.config_parameter` rows (`ow_ai.monthly_budget`,
 - **Model blocklists.** Built-in tools refuse a fixed set of sensitive
   models outright (security and authentication internals, API keys,
   system parameters, the bus, automation rules, `ir.*` and `ow.ai.*`
-  models, ...) and keep another set read-only (companies, users, bank
-  accounts, messages, ...), regardless of the calling user's own access
-  rights. There is no separate field blocklist: field-level security is
-  Odoo's own (a field the user cannot read, such as a password hash, is
-  just as unreadable to the assistant).
+  models, models that hold credentials, and the access rules of the MCP
+  server `ow.mcp.*`, ...) and keep another set read-only (companies,
+  users, bank accounts, messages, website pages, ...), regardless of the
+  calling user's own access rights.
+- **Secret fields.** On every model, text fields whose name says they
+  hold a secret (password, secret, token, credential, API key, private
+  key) are left out: the assistant cannot read, list, filter, sort, group
+  on or change them, even for an administrator who can see them in Odoo.
+  A secret stored in a field with an unrelated name is not recognised;
+  protect it with field `groups`. All other field-level security is
+  Odoo's own.
 - **Access groups.** *AI User* (implied by every internal user) can chat
   with agents; *AI Manager* additionally configures agents, tools,
   skills and prompts and gets *Reports > Sessions/Jobs/Usage*. The

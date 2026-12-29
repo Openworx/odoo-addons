@@ -18,6 +18,8 @@ import json
 from odoo import fields as odoo_fields
 from odoo.tools.mail import html2plaintext
 
+from .access import is_secret_field
+
 _EXCLUDED_FIELD_PREFIXES = ('message_', 'activity_', 'rating_')
 _EXCLUDED_FIELD_NAMES = frozenset({'website_message_ids'})
 _MAX_X2MANY = 20
@@ -184,7 +186,7 @@ def serialize_record(env, record, field_names: list | None = None, *, max_text=2
     """Serialise a single record into a JSON-safe dict.
 
     ``field_names`` defaults to ``record._ow_ai_default_fields()``. Unknown
-    or inaccessible fields are silently skipped, as are binary fields.
+    or inaccessible fields are silently skipped, as are binary and secret fields.
     """
     record.ensure_one()
     if field_names is None:
@@ -195,7 +197,7 @@ def serialize_record(env, record, field_names: list | None = None, *, max_text=2
         if name in ('id', 'display_name'):
             continue
         field = record._fields.get(name)
-        if field is None or field.type in ('binary', 'image'):
+        if field is None or field.type in ('binary', 'image') or is_secret_field(field):
             continue
         try:
             value = serialize_field_on_record(env, record, name)
@@ -215,7 +217,7 @@ def serialize_records(env, records, field_names=None, **kw) -> list:
 def describe_fields(model, *, include_help=False, only=None) -> list:
     """Describe a model's fields for the LLM: name, label, type, and flags.
 
-    Skips binary/image fields, message_*/activity_*/rating_*/website_message_ids
+    Skips binary/image and secret fields, message_*/activity_*/rating_*/website_message_ids
     fields, and fields whose name starts with '_'. Sorted with id,
     display_name, name first, then alphabetically.
     """
@@ -231,7 +233,7 @@ def describe_fields(model, *, include_help=False, only=None) -> list:
     for name, info in fields_info.items():
         if name.startswith('_'):
             continue
-        if info.get('type') in ('binary', 'image'):
+        if info.get('type') in ('binary', 'image') or is_secret_field(model._fields[name]):
             continue
         if _field_is_excluded_from_default_serialisation(name):
             continue
