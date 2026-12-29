@@ -290,8 +290,10 @@ Even with YOLO `full`, the hardcoded blocklist still blocks `ir.rule`,
   `-32600` and an audited failure row.
 - **Domain field allow-list.** Search domains are walked hop-by-hop and
   rejected when they reference fields outside the per-model allow-list,
-  traverse into a blocklisted model, or traverse into a model that is not
-  exposed via MCP. Closes count-oracle pivots through related models.
+  traverse into a blocklisted model, or traverse into a model that this
+  user may not read through MCP (no *Model Access* row, no read permission,
+  or not in its required groups). Closes count-oracle pivots through
+  related models.
 - **Nested-write guard.** Create/update payloads cannot embed x2many
   `(0,…)` / `(1,…)` / `(2,…)` opcodes; only safe link-only opcodes
   (3/4/5/6) pass. Each related model must be mutated through its own tool
@@ -317,7 +319,9 @@ Even with YOLO `full`, the hardcoded blocklist still blocks `ir.rule`,
   effective ceiling is `N_workers × configured`.
 - **Auth-failure throttle.** After 10 failed Bearer-key checks per IP in
   60 seconds, further requests from that IP are rejected with HTTP 429
-  before any credential check runs. Per-worker, like the rate limit.
+  before any credential check runs. Per-worker, like the rate limit. Of
+  those rejected requests only the first per minute is audited, so they
+  cannot fill the audit log.
 - **IP allow-list.** Optional CIDR/IP list (IPv4 + IPv6) gated at the
   controller before authentication. Behind a reverse proxy it matches the
   client IP resolved by Odoo's ProxyFix (see *HTTPS only* above).

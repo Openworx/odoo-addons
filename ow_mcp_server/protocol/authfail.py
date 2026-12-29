@@ -20,6 +20,7 @@ MAX_TRACKED_IPS = 10000
 
 _LOCK = threading.Lock()
 _FAILURES: dict[str, deque] = defaultdict(deque)
+_REPORTED: dict[str, float] = {}  # ip -> when its throttling was last reported
 
 
 def _trim(bucket, cutoff):
@@ -59,7 +60,23 @@ def register_failure(client_ip):
         _FAILURES[client_ip].append(now)
 
 
+def should_report_throttled(client_ip):
+    """True once per window for a throttled IP. Its other requests are not
+    audited: each would add a row, so anyone could fill the audit log.
+    """
+    now = time.monotonic()
+    with _LOCK:
+        for ip, since in list(_REPORTED.items()):
+            if now - since >= WINDOW_SECONDS:
+                del _REPORTED[ip]
+        if client_ip in _REPORTED:
+            return False
+        _REPORTED[client_ip] = now
+        return True
+
+
 def reset():
     """Testing hook — clear all buckets."""
     with _LOCK:
         _FAILURES.clear()
+        _REPORTED.clear()

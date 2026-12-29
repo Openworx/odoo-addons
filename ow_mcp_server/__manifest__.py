@@ -1,6 +1,6 @@
 {
     'name': 'OW MCP Server',
-    'version': '19.0.1.1.1',
+    'version': '19.0.1.1.2',
     'summary': 'Native MCP (Model Context Protocol) server for Odoo — Claude, Cursor, Copilot.',
     'description': """
 Native Model Context Protocol (MCP) server for Odoo 19.0.
