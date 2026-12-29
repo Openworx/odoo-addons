@@ -422,7 +422,23 @@ class MCPController(http.Controller):
                 self._record_audit(cfg, t0, **kw)
             except Exception:
                 _logger.exception('MCP: audit log write failed')
+                if _may_have_written(kw.get('message')):
+                    return self._undo_unaudited_write(cfg, kw['message'])
         return response
+
+    def _undo_unaudited_write(self, cfg, message):
+        """Roll the whole request back and tell the client so: with the
+        audit log on, no write is committed without its audit row.
+        """
+        request.env.cr.rollback()
+        return self._json(
+            jsonrpc.error(
+                message.get('id'), jsonrpc.INTERNAL_ERROR,
+                'The change was not saved: it could not be recorded in the '
+                'MCP audit log. See the server log.',
+            ),
+            500, cfg=cfg,
+        )
 
     def _record_audit(self, cfg, t0, user_id=None, method=None,
                       tool_name=None, model_name=None, success=True,
@@ -445,21 +461,40 @@ class MCPController(http.Controller):
             'user_id': user_id or False,
             'login': login,
             'company_id': company_id or False,
-            'method': method,
-            'tool_name': tool_name,
-            'model_name': model_name,
+            'method': _storable(method),
+            'tool_name': _storable(tool_name),
+            'model_name': _storable(model_name),
             'success': success,
             'error_code': error_code or 0,
-            'error_message': (error_message or '')[:255] or False,
+            'error_message': _storable((error_message or '')[:255]) or False,
             'ip_address': _effective_client_ip(),
             'duration_ms': duration_ms,
             'payload_bytes': payload_bytes,
-            'request_payload': _request_payload(message),
-            'response_summary': _response_summary(resp_body),
+            'request_payload': _storable(_request_payload(message)),
+            'response_summary': _storable(_response_summary(resp_body)),
         })
 
 
 # -- helpers -----------------------------------------------------------------
+
+_WRITE_TOOLS = ('create_record', 'update_record', 'delete_record')
+
+
+def _may_have_written(message):
+    return _tool_name(message) in _WRITE_TOOLS
+
+
+def _storable(value):
+    """Client text as PostgreSQL can store it. JSON may carry an unpaired
+    surrogate or a NUL; either made the INSERT of the audit row fail. Both are
+    kept visible as an escape.
+    """
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else str(value)
+    text = text.encode('utf-8', 'backslashreplace').decode('utf-8')
+    return text.replace('\x00', '\\x00')
+
 
 _PAYLOAD_LIMIT = 4000
 _SUMMARY_LIMIT = 4000
