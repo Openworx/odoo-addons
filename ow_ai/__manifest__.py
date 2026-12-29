@@ -1,7 +1,7 @@
 {
     'name': "OW AI Assistant",
     'summary': "Agentic AI assistant for Odoo Community on any OpenAI-compatible provider",
-    'version': '20.0.1.2.2',
+    'version': '20.0.1.2.3',
     'category': 'Productivity/AI',
     'author': 'Openworx',
     'website': 'https://www.openworx.nl',

@@ -12,7 +12,7 @@ import ast
 import json
 
 from ..engine.tools_registry import ToolResult, builtin_tool
-from ..utils.access import check_model_access, parse_domain
+from ..utils.access import check_model_access, is_secret_field, parse_domain
 
 _GRANULARITIES = frozenset({
     'year', 'quarter', 'month', 'week', 'day',
@@ -28,7 +28,7 @@ def _validate_groupby(model, groupby):
     for spec in groupby:
         field_name, _, granularity = spec.partition(':')
         field = model._fields.get(field_name)
-        if field is None:
+        if field is None or is_secret_field(field):
             raise ValueError(f"Unknown groupby field '{field_name}'.")
         if granularity:
             if field.type not in ('date', 'datetime'):
@@ -55,7 +55,7 @@ def _validate_aggregates(model, aggregates):
                 f"Unknown aggregate function '{func}' in '{spec}'; use one of: "
                 f"{', '.join(sorted(_AGGREGATE_FUNCS))}.")
         field = model._fields.get(field_name)
-        if field is None:
+        if field is None or is_secret_field(field):
             raise ValueError(f"Unknown aggregate field '{field_name}'.")
         if func in ('sum', 'avg') and field.type not in _NUMERIC_FIELD_TYPES:
             raise ValueError(f"Aggregate '{func}' requires a numeric field, got '{field.type}' for '{field_name}'.")
@@ -110,6 +110,15 @@ def _serialize_cell(value):
     return value
 
 
+def _check_having_secrets(model, having):
+    """A filter on ``secret_field:max`` would reveal the secret bit by bit."""
+    for item in having:
+        if isinstance(item, (list, tuple)) and item and isinstance(item[0], str):
+            field = model._fields.get(item[0].partition(':')[0])
+            if field is not None and is_secret_field(field):
+                raise ValueError(f"Unknown field '{field.name}' in having.")
+
+
 @builtin_tool('read.read_group')
 def read_group(
         ctx, model_name, domain=None, groupby=None, aggregates=None, having=None,
@@ -122,6 +131,7 @@ def read_group(
     groupby = list(groupby or [])
     aggregates = list(aggregates or ['__count'])
     having_domain = _parse_having(having)
+    _check_having_secrets(model, having_domain)
 
     limit = max(1, min(int(limit or 100), _MAX_LIMIT))
     offset = max(0, int(offset or 0))

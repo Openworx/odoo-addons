@@ -7,7 +7,7 @@ out to keep files small, per the module's own size guideline).
 from __future__ import annotations
 
 from ..engine.tools_registry import ToolResult, builtin_tool
-from ..utils.access import check_model_access, parse_domain
+from ..utils.access import check_model_access, is_secret_field, parse_domain
 from ..utils.serialize import serialize_records
 
 _IMAGE_MIMETYPES = ('image/png', 'image/jpeg', 'image/webp', 'image/gif')
@@ -30,7 +30,7 @@ def _validate_order(model, order):
         if len(parts) == 2 and parts[1].lower() not in ('asc', 'desc'):
             raise ValueError(f"Invalid sort direction in order token '{token}'.")
         field = model._fields.get(field_name)
-        if field is None:
+        if field is None or is_secret_field(field):
             raise ValueError(f"Unknown field '{field_name}' in order.")
         if not field.store:
             raise ValueError(f"Field '{field_name}' is not sortable (not stored).")
