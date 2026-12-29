@@ -159,7 +159,8 @@ def _trim_url(url):
 
 
 def _user_urls(ctx):
-    """Every URL in the text the user typed in this session (never tool results or agent text)."""
+    """Every URL in the text the user typed in this session (never tool results, agent text or
+    the content of an attachment)."""
     if not ctx.session_id:
         return []
     # The event log is system-only; the session id comes from the engine, never from the model.
@@ -171,7 +172,7 @@ def _user_urls(ctx):
         if message.get('role') != 'user':
             continue
         for part in message.get('content') or []:
-            if part.get('type') != 'text':
+            if part.get('type') != 'text' or not part.get('typed', True):
                 continue
             for match in _URL_RE.findall(part.get('text') or ''):
                 urls += [match, _trim_url(match)]

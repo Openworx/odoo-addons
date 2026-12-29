@@ -251,7 +251,8 @@ while the switch is off) and calls over *Max Tool Calls per Round*.
 
 - *Fetch allow-list.* `fetch_web_page` only opens a URL that is one of
   this turn's search results or that the user typed in one of their own
-  messages of this chat (text of an attached file counts as the user's).
+  messages of this chat (a URL inside an attached file does not count: a
+  file may come from someone else).
   URLs from tool results or from the assistant's own text never count.
   Anything else gets "Only pages from search results or from the user's
   message can be fetched." before any request is made, so a
@@ -317,6 +318,9 @@ while the switch is off) and calls over *Max Tool Calls per Round*.
   A secret stored in a field with an unrelated name is not recognised;
   protect it with field `groups`. All other field-level security is
   Odoo's own.
+- **Dates and times.** A datetime the assistant writes must carry a UTC
+  offset; without one it is refused, because it would be saved as UTC and
+  end up one or two hours off.
 - **Access groups.** *AI User* (implied by every internal user) can chat
   with agents; *AI Manager* additionally configures agents, tools,
   skills and prompts and gets *Reports > Sessions/Jobs/Usage*. The

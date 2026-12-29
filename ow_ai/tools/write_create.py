@@ -92,7 +92,7 @@ def _resolve_value(env, field, item):
     if field.type == 'selection':
         return wc.resolve_selection(field, env, item.get('value'))
     if field.type in ('date', 'datetime'):
-        return wc.resolve_date(field, item.get('value'))
+        return wc.resolve_date(env, field, item.get('value'))
     return wc.normalize_scalar(field, item.get('value'))
 
 

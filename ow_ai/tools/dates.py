@@ -21,7 +21,7 @@ _PERIODS = ('minute', 'hour', 'day', 'week', 'month', 'quarter', 'year')
 _BOUNDARIES = ('start', 'end', 'none')
 
 
-def _arithmetic_zone(tz):
+def arithmetic_zone(tz):
     """A tz implementation whose UTC offset is derived per wall-clock time.
 
     ``env.tz`` is a ``pytz`` zone: each instance carries a *fixed* UTC
@@ -219,7 +219,7 @@ def compute_date(ctx, model_name, field_name, operations=None, pin=None):
     field_type = field.type
 
     tz = env.tz
-    current = dt.datetime.now(_arithmetic_zone(tz))
+    current = dt.datetime.now(arithmetic_zone(tz))
 
     for op in (operations or []):
         current = _apply_operation(current, op)
@@ -234,9 +234,12 @@ def compute_date(ctx, model_name, field_name, operations=None, pin=None):
 
     human = f"{current.strftime('%A %-d %B %Y %H:%M')} ({tz})"
 
-    return ToolResult(response={
+    response = {
         'value': value,
         'field_type': field_type,
         'timezone': str(tz),
         'human': human,
-    })
+    }
+    if field_type == 'datetime':
+        response['write_value'] = current.isoformat(timespec='seconds')
+    return ToolResult(response=response)

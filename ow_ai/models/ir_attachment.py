@@ -14,7 +14,7 @@ import base64
 from odoo import models
 from odoo.tools.image import ImageProcess
 
-from ..engine.types import inline_data_part, text_part
+from ..engine.types import file_text_part, inline_data_part
 from ..utils.serialize import truncate_text
 
 _IMAGE_MIMETYPES = {'image/png', 'image/jpeg', 'image/webp', 'image/gif'}
@@ -46,14 +46,14 @@ class IrAttachment(models.Model):
 
         if self.index_content:
             text = f"Content of attachment '{self.name}':\n{truncate_text(self.index_content, max_chars)}"
-            return [text_part(text)]
+            return [file_text_part(text)]
 
         return [self._ow_ai_no_text_part()]
 
     def _ow_ai_no_text_part(self):
         size = self.file_size or 0
         mimetype = self.mimetype or 'unknown'
-        return text_part(f"Attachment '{self.name}' ({mimetype}, {size} bytes) has no readable text.")
+        return file_text_part(f"Attachment '{self.name}' ({mimetype}, {size} bytes) has no readable text.")
 
     def _ow_ai_image_part(self, mimetype, max_image_px):
         raw = self.raw or b''
