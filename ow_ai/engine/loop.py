@@ -62,8 +62,8 @@ def submit_user_message(session, user_env, parts, *, session_config=None, extra_
     refuses the message. Returns the ``agent_round`` job.
 
     Every ``text`` part of a ``role: user`` event stored here counts as typed
-    by the user: URLs in it feed the ``fetch_web_page`` allow-list
-    (``tools/web.py``), so only user-supplied content may go in.
+    by the user, unless it says ``typed: False`` (the text of an attachment):
+    URLs in it feed the ``fetch_web_page`` allow-list (``tools/web.py``).
     """
     session.ensure_one()
     if session.loop_state != 'ready':

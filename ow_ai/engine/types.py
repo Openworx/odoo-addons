@@ -8,12 +8,13 @@ these types.
 """
 from __future__ import annotations
 
-from typing import TypedDict, Union
+from typing import NotRequired, TypedDict, Union
 
 
 class TextPart(TypedDict):
     type: str  # 'text'
     text: str
+    typed: NotRequired[bool]  # False: content of a file, not written by the user
 
 
 class InlineDataPart(TypedDict, total=False):
@@ -88,6 +89,12 @@ class EmbeddingResult(TypedDict):
 def text_part(text: str) -> TextPart:
     """Build a TextPart."""
     return {'type': 'text', 'text': text}
+
+
+def file_text_part(text: str) -> TextPart:
+    """Build a TextPart for text that comes from a file: URLs in it do not
+    count as typed by the user (``tools/web.py``)."""
+    return {**text_part(text), 'typed': False}
 
 
 def inline_data_part(mimetype: str, data: str, **metadata) -> InlineDataPart:

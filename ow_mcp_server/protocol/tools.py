@@ -51,8 +51,8 @@ def list_models(env, params):
     rows = env['ow.mcp.model.access'].sudo().search([('active', '=', True)])
     out = []
     for r in rows:
-        if r.model_name not in env:
-            continue
+        if r.model_name not in env or acc.BLOCKLIST_RE.match(r.model_name):
+            continue  # a row for a blocked model has no effect
         model = env[r.model_name]
         out.append({
             'model': r.model_name,
