@@ -61,7 +61,7 @@ def list_models(env, params):
             'can_write': r.allow_write,
             'can_create': r.allow_create,
             'can_delete': r.allow_delete,
-            'allowed_fields': r.allowed_fields(),
+            'allowed_fields': acc.get_model_allowlist(env, r.model_name),
         })
     return {'models': out}
 
@@ -118,6 +118,7 @@ def create_record(env, params):
     acc.check_model_access(env, model_name, 'create')
     values = params.get('values') or {}
     acc.assert_fields_allowed(env, model_name, list(values.keys()))
+    acc.assert_no_blocked_writes(env, model_name, values)
     acc.assert_no_nested_writes(env, model_name, values)
     cfg = env['ow.mcp.config'].sudo().get_singleton()
     # echo only the fields the CLIENT sent. create() overrides may
@@ -141,6 +142,7 @@ def update_record(env, params):
     acc.check_model_access(env, model_name, 'write')
     values = params.get('values') or {}
     acc.assert_fields_allowed(env, model_name, list(values.keys()))
+    acc.assert_no_blocked_writes(env, model_name, values)
     acc.assert_no_nested_writes(env, model_name, values)
     ids = _collect_ids(params, env)
     recs = env[model_name].browse(ids).exists()
@@ -212,6 +214,8 @@ def get_model_schema(env, params):
     )
     out = []
     for fname, meta in sorted(fields_meta.items()):
+        if acc.is_blocked_field(env, model_name, fname):
+            continue
         entry = {'name': fname, 'type': meta['type'], 'label': meta.get('string', fname)}
         if meta.get('required'):
             entry['required'] = True
