@@ -31,3 +31,6 @@ from . import test_sec_read_group_domain
 from . import test_sec_o2m_commands
 from . import test_sec_cache_limits
 from . import test_sec_audit
+from . import test_sec_audit_always
+from . import test_sec_inherits_blocked
+from . import test_review_fixes

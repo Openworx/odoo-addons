@@ -113,6 +113,59 @@ def check_model_access(env, model_name, op):
     return True
 
 
+def is_blocked_field(env, model_name, fname):
+    """True if `fname` really is a field of a blocked model, handed out by
+    `model_name` through `_inherits`.
+
+    `website.page` delegates to `ir.ui.view` that way: without this check its
+    `arch` lets a client write QWeb, which can read anything. Blocked like the
+    model itself: no field allow-list or YOLO mode opens it.
+    """
+    if model_name not in env:
+        return False
+    Model = env[model_name]
+    field = Model._fields.get(fname)
+    if field is None or not field.related:
+        return False
+    # Follow the link rather than `field.inherited`: website.page declares
+    # `arch` itself again, as a related field through `view_id`.
+    link, _, rest = field.related.partition('.')
+    if link not in Model._inherits.values():
+        return False
+    parent = Model._fields[link].comodel_name
+    return bool(BLOCKLIST_RE.match(parent)) or \
+        is_blocked_field(env, parent, rest.split('.')[0])
+
+
+def _writes_to_blocked_model(env, model_name, fname):
+    """True if writing `fname` changes a record of a blocked model, or makes
+    this record stand for another one: an `_inherits` field, its link field
+    (`view_id`), or a writable related field that ends on or passes through a
+    blocked model (`website.page.properties.visibility`).
+    """
+    if is_blocked_field(env, model_name, fname):
+        return True
+    if model_name not in env:
+        return False
+    Model = env[model_name]
+    if any(link == fname and BLOCKLIST_RE.match(parent)
+           for parent, link in Model._inherits.items()):
+        return True
+    field = Model._fields.get(fname)
+    if field is None or not field.related:
+        return False
+    current = model_name
+    for hop in field.related.split('.'):
+        if BLOCKLIST_RE.match(current) or \
+                _writes_to_blocked_model(env, current, hop):
+            return True
+        hop_field = env[current]._fields[hop]
+        if not hop_field.relational:
+            return False
+        current = hop_field.comodel_name
+    return False
+
+
 def _dev_or_test_mode():
     """True when the server runs with --dev=* or --test-enable.
 
@@ -162,9 +215,10 @@ def get_model_allowlist(env, model_name):
     ma = env['ow.mcp.model.access'].sudo().search(
         [('model_name', '=', model_name)], limit=1,
     )
-    if not ma:
-        return None
-    return ma.allowed_fields()  # None = not set, [] = explicit deny-all, [...] = fields
+    allowed = ma.allowed_fields() if ma else None
+    if allowed is None:
+        return None  # not set; [] = explicit deny-all, [...] = fields
+    return [f for f in allowed if not is_blocked_field(env, model_name, f)]
 
 
 def filter_fields(env, model_name, requested_fields):
@@ -172,18 +226,14 @@ def filter_fields(env, model_name, requested_fields):
 
     If the model has no allow-list (allowed_fields_json empty/missing), the
     caller's list is returned unchanged. If the allow-list is empty list [],
-    nothing is allowed.
+    nothing is allowed. Fields of a blocked model are dropped either way.
     """
-    ma = env['ow.mcp.model.access'].sudo().search(
-        [('model_name', '=', model_name)], limit=1,
-    )
-    if not ma:
-        return requested_fields
-    allowed = ma.allowed_fields()
+    allowed = get_model_allowlist(env, model_name)
     if allowed is None:
-        return requested_fields
+        return [f for f in requested_fields
+                if not is_blocked_field(env, model_name, f)]
     if not requested_fields:
-        return list(allowed)
+        return allowed
     return [f for f in requested_fields if f in allowed]
 
 
@@ -284,6 +334,9 @@ def _assert_model_exposed(env, model_name, dotted):
             f'Domain traversal reaches blocked model {model_name!r} '
             f'via {dotted!r}.'
         )
+    # A filter answers questions about the model as well as a read does, so
+    # its read permission, required groups and Odoo ACL apply too.
+    check_model_access(env, model_name, 'read')
     if not env['ow.mcp.model.access'].sudo().search_count(
         [('model_name', '=', model_name)], limit=1,
     ):
@@ -313,6 +366,11 @@ def _walk_domain_path(env, model_name, dotted, strict_root=False):
                 f'Unknown model {current!r} in domain path {dotted!r}.'
             )
         Model = env[current]
+        if is_blocked_field(env, current, hop):
+            raise AccessError(
+                f'Field {current}.{hop!r} belongs to a model that is '
+                f'permanently blocked by the MCP server (path: {dotted!r}).'
+            )
         ma = env['ow.mcp.model.access'].sudo().search(
             [('model_name', '=', current)], limit=1,
         )
@@ -322,14 +380,10 @@ def _walk_domain_path(env, model_name, dotted, strict_root=False):
             if not ma:
                 return None
         else:
-            # Non-root hop: traversal into another model. Require an MA row;
-            # otherwise the dotted path could reach data whose MCP allow-list
-            # was never consulted.
-            if not ma:
-                raise AccessError(
-                    f'Domain traverses into {current!r} which is not '
-                    f'exposed via MCP (path: {dotted!r}).'
-                )
+            # Non-root hop: traversal into another model. Require that this
+            # user may read it through MCP; otherwise the dotted path could
+            # reach data whose MCP allow-list was never consulted.
+            _assert_model_exposed(env, current, dotted)
         allow = ma.allowed_fields() if ma else None
         if allow is not None and hop not in allow:
             raise AccessError(
@@ -371,7 +425,11 @@ def assert_order_allowed(env, model_name, order):
 
 
 def assert_fields_allowed(env, model_name, fields):
-    """Raise AccessError if any field is outside the model's allow-list (when set)."""
+    """Raise AccessError if any field belongs to a blocked model or is
+    outside the model's allow-list (when set).
+    """
+    _refuse_blocked_fields(
+        model_name, [f for f in fields if is_blocked_field(env, model_name, f)])
     ma = env['ow.mcp.model.access'].sudo().search(
         [('model_name', '=', model_name)], limit=1,
     )
@@ -383,6 +441,23 @@ def assert_fields_allowed(env, model_name, fields):
     extra = [f for f in fields if f not in allowed]
     if extra:
         raise AccessError(f'Fields not allowed via MCP on {model_name}: {extra}')
+
+
+def assert_no_blocked_writes(env, model_name, values):
+    """Raise AccessError if writing `values` would change a record of a
+    blocked model through `model_name`.
+    """
+    _refuse_blocked_fields(
+        model_name,
+        [f for f in values if _writes_to_blocked_model(env, model_name, f)])
+
+
+def _refuse_blocked_fields(model_name, blocked):
+    if blocked:
+        raise AccessError(
+            f'Fields of a model that is permanently blocked by the MCP '
+            f'server, on {model_name}: {blocked}'
+        )
 
 
 # x2many command opcodes that mutate data beyond a simple link/unlink.
