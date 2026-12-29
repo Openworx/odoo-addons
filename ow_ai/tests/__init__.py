@@ -13,6 +13,7 @@ from . import (
     test_params,
     test_provider_client,
     test_schema,
+    test_secrets,
     test_security,
     test_serialize,
     test_settings,

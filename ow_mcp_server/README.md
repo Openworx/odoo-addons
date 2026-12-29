@@ -74,6 +74,13 @@ are not blocklisted (e.g. `mail.message`, `mail.followers`, `mail.template`)
 are still **not exposed by default** — they only become reachable if you
 add a row in *Model Access* for them.
 
+The block also holds for fields that another model takes from a blocked
+model through `_inherits`. `website.page` and `website.controller.page` take
+`arch`, `name`, `key`, `visibility` and more from `ir.ui.view`: those fields
+cannot be read, filtered on or written, also when `allowed_fields_json` lists
+them. The page's own fields, such as `url` and `is_published`, still work. New
+pages cannot be created through MCP, because a new page is a new view.
+
 ## Client configuration
 
 ### Claude Code (native HTTP transport)
@@ -301,7 +308,8 @@ Even with YOLO `full`, the hardcoded blocklist still blocks `ir.rule`,
   duration, IP, and a redacted payload/response summary. Sensitive keys
   (`password`, `api_key`, `token`, `secret`, `iban`, `cvv`, `ssn`, …) are
   replaced with `***REDACTED***` before persistence, as are domain values
-  on such fields. Audit rows cannot be deleted by MCP administrators; a
+  on such fields. If the row of a create, update or delete cannot be
+  written, the change itself is rolled back and the client gets an error. Audit rows cannot be deleted by MCP administrators; a
   daily cron prunes rows older than `audit_retention_days` (set to 0 to
   keep forever).
 - **Per-API-key rate limit.** Sliding 60-second window per uid; default

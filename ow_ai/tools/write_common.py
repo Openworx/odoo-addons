@@ -25,7 +25,7 @@ from odoo import fields as odoo_fields
 from odoo.exceptions import AccessError
 from odoo.fields import Domain
 
-from ..utils.access import check_model_access
+from ..utils.access import check_model_access, is_secret_field
 
 _X2M_COMMAND_KEYS = frozenset({'link', 'unlink', 'clear', 'set'})
 _UNWRITABLE_TYPES = ('binary', 'image', 'properties')
@@ -54,13 +54,14 @@ def check_field_writable(field, name):
     models impossible to create/update through these tools at all.
     One2many is always refused regardless of ``readonly`` (see the module
     docstring); binary/image/properties never carry assistant-meaningful
-    values.
+    values, and a secret (password, token, API key) is never chosen by the
+    assistant.
     """
     if field is None:
         raise ValueError(f"Unknown field '{name}'.")
     if field.type == 'one2many':
         raise ValueError(f"'{name}': one2many fields cannot be set here; update the related records directly.")
-    if field.type in _UNWRITABLE_TYPES:
+    if field.type in _UNWRITABLE_TYPES or is_secret_field(field):
         raise ValueError(f"Field '{name}' cannot be set.")
     if field.readonly:
         raise ValueError(f"Field '{name}' cannot be set.")
