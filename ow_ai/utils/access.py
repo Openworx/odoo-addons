@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 
 from odoo.exceptions import AccessError
 from odoo.fields import Domain
@@ -27,24 +28,39 @@ MODEL_BLOCKLIST = frozenset({
     'base.automation', 'res.groups', 'res.groups.privilege', 'res.users.settings', 'res.users.apikeys',
     'res.users.apikeys.description', 'ir.config_parameter', 'res.users.log', 'auth.totp.device', 'res.device',
     'res.device.log', 'bus.bus', 'bus.presence', 'mail.mail',
+    # Models that hold credentials.
+    'calendar.provider.config', 'fetchmail.server', 'mail.ice.server', 'ow.mail.account', 'owx.domain.config',
+    'payment.provider', 'payment.token', 'whatsapp.account',
 })
 
 # Model name prefixes never exposed to the assistant. Note: 'ir.attachment',
 # 'ir.ui.menu', 'ir.model' and 'ir.model.fields' start with 'ir.' but are
 # explicitly ALLOWED for read (they are excluded from this tuple's effect by
 # check_model_access, see below).
-MODEL_PREFIX_BLOCKLIST = ('ir.', 'ow.ai.', 'base_import.', 'web_tour.', 'auth_', 'change.password')
+# 'ow.mcp.' holds the access rules of the MCP server: the assistant must not
+# widen them. The other prefixes from 'auth.' on hold credentials.
+MODEL_PREFIX_BLOCKLIST = (
+    'ir.', 'ow.ai.', 'base_import.', 'web_tour.', 'auth_', 'change.password', 'ow.mcp.',
+    'auth.', 'certificate.', 'google.', 'iap.', 'microsoft.', 'online.bank.statement.provider',
+)
 
 # Exact models that always stay read-only for the assistant, even when the
 # calling user has write access via their own ACLs/record rules.
 WRITE_BLOCKLIST = frozenset({
     'res.company', 'res.users', 'res.partner.bank', 'ir.attachment', 'ir.ui.menu', 'ir.model', 'ir.model.fields',
     'mail.message', 'mail.template', 'mail.scheduled.message', 'discuss.channel', 'discuss.channel.member',
-    'website.page', 'website.menu',
+    'website.controller.page', 'website.page', 'website.menu',
 })
 
 # 'ir.' prefixed models that stay readable despite the 'ir.' prefix blocklist.
 _IR_PREFIX_READ_ALLOWLIST = frozenset({'ir.attachment', 'ir.ui.menu', 'ir.model', 'ir.model.fields'})
+
+# Text fields that hold a secret according to their name, on any model (e.g.
+# ``proxmox.node.api_token_secret``, ``website.google_maps_api_key``,
+# ``sale.order.access_token``). What the assistant reads is sent to the AI
+# provider, so the user's own right to see such a field is not enough.
+_SECRET_FIELD_RE = re.compile(r'passw|secret(?!ar)|token|credential|api_?key|private_?key|smtp_pass')
+_SECRET_FIELD_TYPES = frozenset({'char', 'text', 'html', 'json'})
 
 _MAX_DOMAIN_CHARS = 5000
 _MAX_DOMAIN_DEPTH = 20
@@ -65,6 +81,21 @@ def _is_prefix_blocked(model_name):
     return False
 
 
+def is_model_blocked(model_name):
+    """True if ``model_name`` is never available to the assistant."""
+    return model_name in MODEL_BLOCKLIST or _is_prefix_blocked(model_name)
+
+
+def is_secret_field(field):
+    """True if ``field`` (an ``odoo.fields.Field``) holds a secret, judging by its name.
+
+    Such a field is never read, listed, filtered, sorted or grouped on, or
+    written by the assistant. Only text-like fields count, so that e.g. a
+    token *counter* or a "has a password" checkbox stays available.
+    """
+    return field.type in _SECRET_FIELD_TYPES and bool(_SECRET_FIELD_RE.search(field.name))
+
+
 def check_model_access(env, model_name: str, operation: str = 'read'):
     """Check that the assistant may perform ``operation`` on ``model_name``.
 
@@ -81,7 +112,7 @@ def check_model_access(env, model_name: str, operation: str = 'read'):
     if env.su:
         raise RuntimeError("check_model_access must never run with env.su")
 
-    if model_name in MODEL_BLOCKLIST or _is_prefix_blocked(model_name):
+    if is_model_blocked(model_name):
         raise ModelAccessError(f"Model '{model_name}' is not available to the assistant.")
 
     try:
@@ -113,6 +144,28 @@ def _check_domain_depth(domain, depth=0):
     if isinstance(domain, (list, tuple)):
         for item in domain:
             _check_domain_depth(item, depth + 1)
+
+
+def _check_domain_secrets(model, domain):
+    """Raise ``ValueError`` if ``domain`` filters on a secret field.
+
+    Matching on a secret (``=like 'a%'``) reveals it one character at a
+    time. Follows dotted paths and ``any`` sub-domains.
+    """
+    for condition in Domain(domain).iter_conditions():
+        current = model
+        for name in condition.field_expr.split('.'):
+            field = current._fields.get(name)
+            if field is None:
+                break
+            if is_secret_field(field):
+                raise ValueError(f"Invalid domain: field '{name}' is not available to the assistant.")
+            if not field.relational:
+                break
+            current = model.env[field.comodel_name]
+        else:
+            if condition.operator in ('any', 'not any', 'any!', 'not any!'):
+                _check_domain_secrets(current, condition.value)
 
 
 def parse_domain(env, model, domain_input):
@@ -147,9 +200,10 @@ def parse_domain(env, model, domain_input):
 
     try:
         parsed = Domain(domain)
+        _check_domain_secrets(model_recordset, parsed)
         parsed.validate(model_recordset)
     except ValueError as exc:
-        raise ValueError(f"Invalid domain: {exc}") from None
+        raise ValueError(f"Invalid domain: {str(exc).removeprefix('Invalid domain: ')}") from None
     except Exception as exc:  # noqa: BLE001 - normalise any ORM-side error to an LLM-safe message
         raise ValueError(f"Invalid domain: {exc}") from None
 
