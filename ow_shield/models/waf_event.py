@@ -311,8 +311,8 @@ class WafEvent(models.Model):
             if recent == FLOOD_MAX - 1:
                 facts.append(
                     "Many alerts of this kind: the next ones are only "
-                    "recorded, for up to %d minutes. See OW Shield > Security "
-                    "Events." % FLOOD_WINDOW)
+                    "recorded, for up to %d minutes. See OW Shield > Logs > "
+                    "Security Events." % FLOOD_WINDOW)
             cfg._notify_admins(
                 subject="OW Shield: %s" % name,
                 body="<p>%s</p>" % "<br/>".join(

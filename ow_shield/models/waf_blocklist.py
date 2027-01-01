@@ -58,7 +58,8 @@ class WafBlocklist(models.Model):
         help="1 to 168 hours (a week). Follow the terms of the publisher: "
              "downloading too often can get your server refused. After a "
              "failed refresh the next attempt is an hour later.")
-    networks = fields.Text(readonly=True, prefetch=False)
+    networks = fields.Text(
+        string="Network List", readonly=True, prefetch=False)
     version = fields.Char(
         readonly=True,
         help="Hash of the networks: tells the workers when to reload them.")
