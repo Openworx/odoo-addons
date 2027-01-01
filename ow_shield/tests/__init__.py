@@ -8,3 +8,4 @@ from . import test_change_alerts
 from . import test_blocklist
 from . import test_login_watch
 from . import test_probe
+from . import test_go_live

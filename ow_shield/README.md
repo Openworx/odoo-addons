@@ -3,6 +3,17 @@
 Web application firewall and security suite for Odoo. The full description is
 on the module page in Odoo (**Apps > OW Shield > Module Info**).
 
+## From learning to live
+
+A new installation only logs. After about a week, open **OW Shield >
+Configuration > Settings**:
+
+1. **Suggest Allow List** shows the addresses that would be blocked. Those an
+   employee logged in from are selected. An allowed address skips every rule,
+   so keep the list short.
+2. **Go Live** shows how many requests would be blocked and by which rules,
+   and switches to *Enforce*.
+
 ## Public blocklists
 
 **OW Shield > Configuration > Public Blocklists** refuses or logs visitors
@@ -116,3 +127,28 @@ Security Events**, and by e-mail and chat from the severity you chose.
   of its SHA-1 hash leave the server. You get a reminder every 7 days until it
   is changed; the login is never refused. Logins with an API key, a passkey or
   an LDAP password are not checked.
+
+## Alert channels
+
+**OW Shield > Configuration > Alert Channels** decides who hears about blocks
+and critical changes: e-mail addresses, ntfy, Mattermost, Slack, Google Chat
+and webhooks. Every channel has a button to send a test message.
+
+- Without an active e-mail channel, all administrators get the e-mails. The
+  first e-mail channel ends that.
+- Recovery links are only sent by e-mail, never to a chat.
+- A **webhook** gets every alert as an HTTP POST with JSON, for your own
+  software or a service such as n8n or Zapier. An access token, if you enter
+  one, is sent as `Authorization: Bearer <token>`. Any 2xx answer counts as
+  delivered. Without an answer, or with 401, 403, 404, 408, 429 or 5xx,
+  OW Shield tries again for 24 hours; any other answer drops the alert.
+
+  ```json
+  {"source": "ow_shield", "database": "prod", "url": "https://odoo.example.com",
+   "severity": "high", "title": "OW Shield: ...", "message": "..."}
+  ```
+
+  Title and message can hold names chosen by an attacker: show them as plain
+  text.
+- The address that used to be under Settings becomes an e-mail channel when
+  you upgrade to 19.0.1.3.0.

@@ -857,8 +857,9 @@ class TestFirewallHttp(HttpCase):
         # updates it from the first HTTP request inside the test
         # transaction, and a real-connection write would deadlock on it.
         def _setup(env):
-            env["waf.config"].get_singleton().write(
-                {"alert_email": "alerts@example.test"})
+            env["waf.alert.channel"].create({
+                "name": "waf-test-mail", "kind": "email",
+                "email": "alerts@example.test"})
         self._dbwrite(_setup)
         base = self._dbread(lambda env: env["ir.config_parameter"]
                             .sudo().get_param("web.base.url", ""))
@@ -892,6 +893,10 @@ class TestFirewallHttp(HttpCase):
             self._dbwrite(lambda env: env["mail.mail"].sudo().search(
                 [("subject", "ilike", "OW Shield%")]).unlink())
             self._dbwrite(lambda env: env["waf.ip.entry"].search([]).unlink())
+            self._dbwrite(lambda env: env["waf.alert.channel"].search(
+                [("name", "=", "waf-test-mail")]).unlink())
+            self._dbwrite(lambda env: env["mail.mail"].sudo().search(
+                [("subject", "ilike", "OW Shield%")]).unlink())
             middleware._recent_alerts.clear()
             middleware._alert_history.clear()
 

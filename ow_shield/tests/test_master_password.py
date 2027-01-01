@@ -118,7 +118,6 @@ class TestMasterPasswordBruteForce(HttpCase):
             cfg = env["waf.config"].get_singleton()
             cfg.write({"mode": "enforce",
                        "trusted_proxies": "127.0.0.0/8, ::1",
-                       "alert_email": "waf-alerts@example.com",
                        "master_bp_enabled": True,
                        "master_bp_max": 5,
                        "master_bp_window": 10,

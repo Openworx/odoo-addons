@@ -28,7 +28,9 @@ Firewall
       rate limits per IP / user / IP+user / request target for signup,
       password-reset, report and list-export bursts. Counters are shared
       by every worker process.
-    * Learning mode (log only) by default, per-rule toggles, live traffic
+    * Learning mode (log only) by default, with a Go Live button that first
+      shows what would be blocked and suggests addresses to allow. Per-rule
+      toggles, live traffic
       log, block page with a signed "recovery link" so you can never lock
       yourself out.
     * Brute-force protection on top of the core login cooldown: per-IP
@@ -66,9 +68,9 @@ Critical changes & alerts
       from two countries within two hours (needs the GeoLite2 database).
     * Optionally checks the password of administrators, when they log in,
       against the public data leaks of Have I Been Pwned (off by default).
-    * Alerts by e-mail and to ntfy, Mattermost, Slack and Google Chat, from
-      a severity you choose. Queued, so a slow chat server never delays a
-      request or a user.
+    * Alert channels: e-mail, ntfy, Mattermost, Slack, Google Chat and
+      webhook, from a severity you choose. Queued, so a slow chat server never
+      delays a request or a user.
     * Weakening the protection itself (firewall out of Enforce, a watch or an
       alert channel switched off) alerts the recipients from before the
       change.
@@ -138,6 +140,7 @@ Design notes
         "views/res_device_views.xml",
         "views/waf_event_views.xml",
         "views/waf_alert_channel_views.xml",
+        "wizards/wizard_views.xml",
         "views/waf_config_views.xml",
         "views/waf_dashboard_views.xml",
         "views/menus.xml",

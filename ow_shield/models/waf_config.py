@@ -170,10 +170,6 @@ class WafConfig(models.Model):
              "Odoo's server-global 'sessions.max_inactivity_seconds' "
              "(session cookie lifetime) -- that parameter is shared by every "
              "database on the server and stays under your own control.")
-    alert_email = fields.Char(
-        help="Address notified on automatic lockouts and critical changes "
-             "(falls back to all internal administrators when empty).")
-
     # -- critical changes inside Odoo (models/waf_event.py) ----------------
     watch_admins = fields.Boolean(
         string="New Administrators", default=True,
@@ -199,6 +195,7 @@ class WafConfig(models.Model):
              "others. Two known countries within two hours is medium. Needs "
              "a MaxMind GeoLite2 Country database (server option "
              "geoip_country_db).")
+    geoip_missing = fields.Boolean(compute="_compute_geoip_missing")
     check_leaked_passwords = fields.Boolean(
         string="Leaked Administrator Passwords",
         help="When an administrator logs in with a password, ask Have I Been "
@@ -283,9 +280,6 @@ class WafConfig(models.Model):
                     > rank[rec.change_alert_level]:
                 lines.append("Alerts now only for: %s"
                              % vals["change_alert_level"])
-            if "alert_email" in vals and (vals["alert_email"] or "") \
-                    != (rec.alert_email or ""):
-                lines.append("Alert e-mail address changed")
             if lines:
                 self.env["waf.event"]._log_settings_change(lines)
 
@@ -367,6 +361,11 @@ class WafConfig(models.Model):
         (breadcrumbs, chatter) instead of 'waf.config(1)'."""
         for rec in self:
             rec.display_name = _("Firewall Configuration")
+
+    @api.depends()
+    def _compute_geoip_missing(self):
+        from ..core import middleware  # deferred: models <-> core cycle
+        self.geoip_missing = middleware._geo_reader() is None
 
     @api.depends()
     def _compute_counts(self):
@@ -551,15 +550,17 @@ class WafConfig(models.Model):
                 self.env["waf.alert.channel"]._queue(subject, chat, severity)
         except Exception:
             _logger.warning("WAF: could not queue chat alert", exc_info=True)
-        emails = []
-        if self.alert_email:
-            emails.append(self.alert_email)
-        else:
+        # one mail per channel: a wrong address must not stop the others
+        emails = self.env["waf.alert.channel"]._email_channels().mapped(
+            "email")
+        if not emails:
+            # never silent: without an e-mail channel all administrators
             admins = self.env["res.users"].search(
                 [("share", "=", False), ("active", "=", True),
                  ("all_group_ids", "in", self.env.ref("base.group_erp_manager").ids)])
-            emails = [e for e in admins.mapped("email") if e]
-        emails = list(dict.fromkeys(emails))
+            emails = [",".join(dict.fromkeys(
+                e for e in admins.mapped("email") if e))]
+        emails = list(dict.fromkeys(filter(None, emails)))
         if not emails:
             _logger.warning("WAF alert without recipients: %s", subject)
             return
@@ -567,11 +568,11 @@ class WafConfig(models.Model):
             # create *only*, no mail.send(): an attacker-triggered lockout
             # must never block a worker on SMTP I/O. Delivery: the core mail
             # queue or the _cron_alerts_flush cron (data/crons.xml).
-            self.env["mail.mail"].sudo().create({
+            self.env["mail.mail"].sudo().create([{
                 "subject": subject,
                 "body_html": body,
-                "email_to": ",".join(emails),
-            })
+                "email_to": email_to,
+            } for email_to in emails])
         except Exception:
             _logger.warning("WAF: could not queue alert mail (no mail server?)",
                             exc_info=True)
@@ -592,6 +593,21 @@ class WafConfig(models.Model):
         return len(queued)
 
     # ------------------------------------------------------------- actions
+
+    def _open_wizard(self, model, title):
+        return {
+            "type": "ir.actions.act_window",
+            "name": title,
+            "res_model": model,
+            "views": [(False, "form")],
+            "target": "new",
+        }
+
+    def action_go_live(self):
+        return self._open_wizard("waf.go.live", _("Go Live"))
+
+    def action_suggest_allow(self):
+        return self._open_wizard("waf.allow.suggest", _("Suggest Allow List"))
 
     def action_allow_current_ip(self):
         self.ensure_one()

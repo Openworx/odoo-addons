@@ -352,7 +352,7 @@ def _fetch_snapshot(dbname):
                 cr.execute(
                     "SELECT id, mode, trusted_proxies, country_mode, body_scan_max, "
                     "auto_lockout_enabled, auto_lockout_max, auto_lockout_window, "
-                    "auto_lockout_minutes, alert_email, recover_secret "
+                    "auto_lockout_minutes, recover_secret "
                     "FROM waf_config ORDER BY id LIMIT 1"
                 )
             except Exception as exc:
@@ -372,7 +372,7 @@ def _fetch_snapshot(dbname):
                 "country_mode": row[3] or "off", "body_scan_max": row[4] or 65536,
                 "auto_lockout_enabled": row[5], "auto_lockout_max": row[6],
                 "auto_lockout_window": row[7], "auto_lockout_minutes": row[8],
-                "alert_email": row[9], "recover_secret": row[10] or "",
+                "recover_secret": row[9] or "",
                 "country_codes": [],
             }
             if config["country_mode"] != "off":
@@ -507,11 +507,8 @@ def _get_snapshot(dbname):
 _geo = {"resolved": False, "reader": None}
 
 
-def _geo_country(ip):
-    # Attribution runs whenever a GeoIP database is present, independent
-    # of country_mode: enforcing the country lists stays gated in
-    # engine.evaluate, but the dashboard world map needs the data even
-    # when country blocking is off.
+def _geo_reader():
+    """The country database, or None when the server has none."""
     if not _geo["resolved"]:
         try:
             from odoo.http import root
@@ -519,10 +516,19 @@ def _geo_country(ip):
         except Exception:
             _geo["reader"] = None
         _geo["resolved"] = True
-    if _geo["reader"] is None or not ip:
+    return _geo["reader"]
+
+
+def _geo_country(ip):
+    # Attribution runs whenever a GeoIP database is present, independent
+    # of country_mode: enforcing the country lists stays gated in
+    # engine.evaluate, but the dashboard world map needs the data even
+    # when country blocking is off.
+    reader = _geo_reader()
+    if reader is None or not ip:
         return None
     try:
-        return getattr(_geo["reader"].country(ip).country, "iso_code", None)
+        return getattr(reader.country(ip).country, "iso_code", None)
     except Exception:
         return None
 

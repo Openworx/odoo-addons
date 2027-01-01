@@ -22,7 +22,6 @@ class TestLoginWatch(TransactionCase):
         super().setUpClass()
         cls.cfg = cls.env["waf.config"].get_singleton()
         cls.cfg.write({"watch_logins": True, "check_leaked_passwords": False,
-                       "alert_email": "secops@example.com",
                        "change_alert_level": "high"})
         cls.env["waf.alert.channel"].search([]).unlink()
         cls.staff = new_test_user(
@@ -123,6 +122,12 @@ class TestLoginWatch(TransactionCase):
                 self.assertLogs("odoo.addons.ow_shield", "ERROR"):
             auth_info = self._login(self.staff)
         self.assertEqual(auth_info["uid"], self.staff.id)
+
+    def test_09_warns_without_country_database(self):
+        for reader, missing in ((None, True), (object(), False)):
+            with patch.object(middleware, "_geo_reader", lambda: reader):
+                self.cfg.invalidate_recordset(["geoip_missing"])
+                self.assertEqual(self.cfg.geoip_missing, missing)
 
     def test_08_forgotten_after_a_year(self):
         self._login(self.staff)

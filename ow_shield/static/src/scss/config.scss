@@ -7,5 +7,10 @@
 
     .o_waf_mode-banner {
         font-size: 0.9rem;
+
+        // keep the text clear of the Learning ribbon
+        p {
+            padding-inline-end: 6rem;
+        }
     }
 }

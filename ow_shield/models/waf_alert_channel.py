@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import smtplib
 from datetime import timedelta
 from urllib.parse import urlsplit, urlunsplit
 
@@ -8,6 +9,9 @@ import requests
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools import email_normalize_all, plaintext2html
+
+from odoo.addons.base.models.ir_mail_server import MailDeliveryException
 
 _logger = logging.getLogger(__name__)
 
@@ -63,24 +67,39 @@ class WafAlertChannel(models.Model):
     name = fields.Char(required=True)
     active = fields.Boolean(default=True)
     kind = fields.Selection(
-        [("ntfy", "ntfy"), ("mattermost", "Mattermost"), ("slack", "Slack"),
-         ("google_chat", "Google Chat")],
-        string="Service", required=True, default="ntfy")
+        [("email", "E-mail"), ("ntfy", "ntfy"), ("mattermost", "Mattermost"),
+         ("slack", "Slack"), ("google_chat", "Google Chat"),
+         ("webhook", "Webhook (JSON)")],
+        string="Service", required=True, default="email")
+    email = fields.Char(
+        string="E-mail Address", copy=False,
+        help="Several addresses are separated by commas.")
     url = fields.Char(
-        string="URL", required=True, copy=False,
+        string="URL", copy=False,
         help="ntfy: the topic address, e.g. https://ntfy.example.com/odoo. "
+             "Webhook: the address that receives the alerts. "
              "Other services: the incoming webhook address. Treat it as a "
              "password: whoever knows it can post to (ntfy: also read) the "
              "channel.")
     token = fields.Char(
         string="Access Token", copy=False,
-        help="Only for a protected ntfy topic.")
+        help="Sent as 'Authorization: Bearer <token>'. Only for a protected "
+             "ntfy topic or webhook.")
     last_sent = fields.Datetime(readonly=True, copy=False)
     last_error = fields.Char(readonly=True, copy=False)
+
+    @api.constrains("kind", "email")
+    def _check_email(self):
+        for channel in self:
+            if channel.kind == "email" \
+                    and not email_normalize_all(channel.email or ""):
+                raise ValidationError(_("Enter a valid e-mail address."))
 
     @api.constrains("kind", "url")
     def _check_url(self):
         for channel in self:
+            if channel.kind == "email":
+                continue
             try:
                 parts = urlsplit((channel.url or "").strip())
                 valid = (parts.scheme in ("http", "https")
@@ -112,14 +131,43 @@ class WafAlertChannel(models.Model):
             elif "active" in vals and not vals["active"]:
                 lines.append("Alert channel switched off: %s" % channel.name)
             elif any(f in vals and (vals[f] or False) != (channel[f] or False)
-                     for f in ("kind", "url", "token")):
+                     for f in ("kind", "url", "token", "email")):
                 lines.append("Alert channel now posts elsewhere: %s"
                              % channel.name)
         if lines:
             self.env["waf.event"]._log_settings_change(lines)
 
+    @api.model
+    def _email_channels(self):
+        return self.sudo().with_context(active_test=True).search(
+            [("kind", "=", "email")])
+
+    @api.model
+    def _announce_first_email(self, name):
+        """Without an e-mail channel every administrator is mailed; the first
+        one ends that, so they hear it while they still can."""
+        if not self._email_channels():
+            self.env["waf.event"]._log_settings_change([
+                "Alert e-mails no longer go to all administrators, only to "
+                "the channel: %s" % name])
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get("active", True) \
+                    and vals.get("kind", "email") == "email":
+                self._announce_first_email(vals.get("name") or "")
+                break
+        return super().create(vals_list)
+
     def write(self, vals):
         self._announce(vals)
+        for channel in self:
+            if vals.get("active", channel.active) \
+                    and vals.get("kind", channel.kind) == "email" \
+                    and not (channel.active and channel.kind == "email"):
+                channel._announce_first_email(channel.name)
+                break
         return super().write(vals)
 
     def unlink(self):
@@ -130,12 +178,14 @@ class WafAlertChannel(models.Model):
 
     @api.model
     def _queue(self, title, body="", severity="high"):
-        """Queue one alert for every active channel.
+        """Queue one alert for every active chat channel. E-mail has its own
+        queue, see waf.config._notify_admins.
 
         Never posts here: alerts arise inside attacker-triggered requests and
         inside users' transactions, and neither may wait for a chat server.
         """
-        channels = self.sudo().search([])
+        channels = self.sudo().with_context(active_test=True).search(
+            [("kind", "!=", "email")])
         if not channels:
             return
         self.env["waf.alert.message"].sudo().create([{
@@ -158,6 +208,20 @@ class WafAlertChannel(models.Model):
         body = body or ""
         if len(body) > BODY_MAX:
             body = body[:BODY_MAX] + "…"
+        headers = {}
+        if self.kind in ("ntfy", "webhook") and self.token:
+            headers["Authorization"] = "Bearer %s" % self.token.strip()
+        if self.kind == "webhook":
+            # plain text: how to escape it depends on what the receiver does
+            return url, {
+                "source": "ow_shield",
+                "database": self.env.cr.dbname,
+                "url": self.env["ir.config_parameter"].sudo().get_param(
+                    "web.base.url") or "",
+                "severity": severity,
+                "title": title,
+                "message": body,
+            }, headers
         if self.kind == "ntfy":
             # publish as JSON on the server root: unlike the header variant
             # this carries any character in the title
@@ -171,9 +235,6 @@ class WafAlertChannel(models.Model):
                 "tags": ["rotating_light" if severity == "critical"
                          else "warning"],
             }
-            headers = {}
-            if self.token:
-                headers["Authorization"] = "Bearer %s" % self.token.strip()
             return (urlunsplit((parts.scheme, parts.netloc, base + "/",
                                 "", "")), payload, headers)
         if self.kind == "mattermost":
@@ -189,6 +250,9 @@ class WafAlertChannel(models.Model):
 
     def _post(self, title, body, severity):
         """Deliver one message; raises DeliveryError."""
+        if self.kind == "email":
+            self._send_mail(title, body)
+            return
         url, payload, headers = self._payload(title, body, severity)
         try:
             # no redirects: they would carry the alert (and the token) to an
@@ -207,6 +271,28 @@ class WafAlertChannel(models.Model):
             raise DeliveryError(
                 "The server answered HTTP %d" % status,
                 permanent=400 <= status < 500 and status not in RETRY_4XX)
+
+    def _send_mail(self, title, body):
+        """Mail this channel at once. Only for the test button and for what
+        was queued before a chat channel became an e-mail channel."""
+        # sudo: a firewall manager has no rights on outgoing mail
+        mail = self.env["mail.mail"].sudo().create({
+            "subject": title,
+            "body_html": plaintext2html(body or title),
+            "email_to": self.email,
+        })
+        try:
+            mail.send(raise_exception=True)
+        except (MailDeliveryException, smtplib.SMTPException,
+                OSError) as error:
+            reason = " ".join(str(part) for part in error.args if part)
+        else:
+            if not mail.exists() or mail.state != "exception":
+                return
+            reason = mail.failure_reason or ""
+        mail.exists().unlink()      # or the mail queue sends it later on
+        raise DeliveryError(
+            "The mail server refused the message: %s" % reason[:200])
 
     def action_send_test(self):
         self.ensure_one()
