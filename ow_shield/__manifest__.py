@@ -96,7 +96,7 @@ Design notes
       is a configured trusted proxy (default: localhost), so spoofed XFF
       headers from the internet are ignored.
 """,
-    "version": "19.0.1.2.1",
+    "version": "19.0.1.2.2",
     "category": "Security",
     "author": "Openworx",
     "website": "https://www.openworx.nl",

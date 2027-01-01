@@ -317,14 +317,14 @@ rules:
     category: xss
     scope: query
     severity: 5
-    action: block
+    action: log
     pattern: '(?:href|src|formaction|action|xlink:href)\s*=\s*[''"]?\s*(?:javascript|vbscript|data)\s*:'
   - id: waf-xss-uri-b
     name: 'javascript:/vbscript:/data: URI'
     category: xss
     scope: body
     severity: 5
-    action: block
+    action: log
     pattern: '(?:href|src|formaction|action|xlink:href)\s*=\s*[''"]?\s*(?:javascript|vbscript|data)\s*:'
   - id: waf-xss-doc-q
     name: DOM access probe
