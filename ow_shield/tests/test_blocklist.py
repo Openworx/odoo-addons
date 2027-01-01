@@ -160,6 +160,32 @@ class TestBlocklistModel(TransactionCase):
         self._rewind(minutes=3)
         self.assertTrue(self._refresh(drop_file("1.10.16.0/20")).called)
 
+    def test_own_interval(self):
+        self.blocklist.with_user(self.manager).refresh_hours = 24
+        self._refresh(drop_file("1.10.16.0/20"))
+        self._rewind(hours=23)
+        self.assertFalse(self._refresh().called)
+        self._rewind(hours=1)
+        self.assertTrue(self._refresh(status=500).called)
+        # after a failure it does not wait another day
+        self._rewind(minutes=58)
+        self.assertFalse(self._refresh().called)
+        self._rewind(minutes=3)
+        self.assertTrue(self._refresh(drop_file("1.10.16.0/20")).called)
+        self._rewind(hours=2)
+        self.assertFalse(self._refresh().called)
+
+    def test_interval_limits(self):
+        for hours in (-1, 0, 169):
+            with self.subTest(hours=hours), \
+                    self.assertRaises(Exception) as caught, \
+                    mute_logger("odoo.sql_db"), self.env.cr.savepoint():
+                self.blocklist.refresh_hours = hours
+                self.blocklist.flush_recordset()
+            self.assertIn("waf_blocklist_refresh_hours_range",
+                          str(caught.exception))
+            self.blocklist.invalidate_recordset()
+
     def test_failed_refresh_waits_an_hour_too(self):
         self._refresh(status=503)
         self._rewind(minutes=58)
@@ -362,7 +388,7 @@ class TestBlocklistModel(TransactionCase):
                 as_manager.write(vals)
         with self.assertRaises(UserError):
             as_manager.unlink()
-        as_manager.action = "log"
+        as_manager.write({"action": "log", "refresh_hours": 24})
         self.assertEqual(shipped.action, "log")
 
     def test_alert_escapes_the_name(self):

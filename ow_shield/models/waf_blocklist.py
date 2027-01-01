@@ -16,7 +16,6 @@ from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
-REFRESH_MINUTES = 60         # Spamhaus: never more than once an hour
 TIMEOUT = 10                 # seconds without any data
 DOWNLOAD_MAX_SECONDS = 30    # for the whole file
 DOWNLOAD_MAX_BYTES = 5 * 1024 * 1024
@@ -54,6 +53,11 @@ class WafBlocklist(models.Model):
         help="Log only: visitors on this list are recorded in the traffic "
              "log. Block: they are refused, once the firewall mode is "
              "Enforce. Allow entries always win.")
+    refresh_hours = fields.Integer(
+        string="Refresh Every (Hours)", required=True, default=1,
+        help="1 to 168 hours (a week). Follow the terms of the publisher: "
+             "downloading too often can get your server refused. After a "
+             "failed refresh the next attempt is an hour later.")
     networks = fields.Text(readonly=True, prefetch=False)
     version = fields.Char(
         readonly=True,
@@ -68,6 +72,9 @@ class WafBlocklist(models.Model):
 
     _url_uniq = models.Constraint(
         "UNIQUE(url)", "This blocklist is already there.")
+    _refresh_hours_range = models.Constraint(
+        "CHECK(refresh_hours BETWEEN 1 AND 168)",
+        "Refresh a blocklist every 1 to 168 hours.")
 
     def _compute_is_shipped(self):
         external_ids = self._get_external_ids()
@@ -148,11 +155,13 @@ class WafBlocklist(models.Model):
 
     @api.model
     def _cron_refresh(self):
-        due = fields.Datetime.now() - timedelta(minutes=REFRESH_MINUTES)
-        for blocklist in self.search([
-                ("action", "!=", "off"),
-                "|", ("last_check", "=", False), ("last_check", "<=", due)]):
-            blocklist._refresh()
+        now = fields.Datetime.now()
+        for blocklist in self.search([("action", "!=", "off")]):
+            # a failure must not leave a daily list a day behind
+            hours = 1 if blocklist.last_error else blocklist.refresh_hours
+            last_check = blocklist.last_check
+            if not last_check or last_check <= now - timedelta(hours=hours):
+                blocklist._refresh()
 
     def _refresh(self):
         self.ensure_one()
