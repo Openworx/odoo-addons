@@ -17,7 +17,8 @@ Firewall
       counters are shared by every worker process, so the threshold means
       the same on 1 or 10 workers.
     * Public blocklists of hijacked and criminal networks (off by default),
-      refreshed every hour, per list log only or block.
+      refreshed every hour, per list log only or block. Add your own
+      lists by their https:// address.
     * Curated, versioned rule packs tuned for Odoo (SQLi, XSS, SSTI, path
       traversal, shellshock/log4j, scanner/bad-bot user agents, probes
       against /web/database/*, .env, .git, xmlrpc, ...).

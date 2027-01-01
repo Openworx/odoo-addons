@@ -1,5 +1,6 @@
 import hashlib
 import json
+import socket
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -7,11 +8,12 @@ from unittest.mock import MagicMock, patch
 import requests
 
 from odoo import fields
-from odoo.exceptions import AccessError
-from odoo.tests import TransactionCase, new_test_user
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import Form, TransactionCase, new_test_user
+from odoo.tools import mute_logger
 
 from ..core import engine, middleware
-from ..models.waf_blocklist import DOWNLOAD_MAX_BYTES
+from ..models.waf_blocklist import DOWNLOAD_MAX_BYTES, MAX_NETWORKS
 
 
 def drop_file(*networks, records=None):
@@ -104,14 +106,21 @@ class TestBlocklistModel(TransactionCase):
         cls.blocklist = cls.Blocklist.create({
             "name": "Test list", "url": "https://blocklist.invalid/v4.json",
             "action": "log"})
+        cls.manager = new_test_user(
+            cls.env, "waf_blocklist_manager",
+            "base.group_user,ow_shield.group_waf_manager")
 
-    def _refresh(self, content=b"", status=200, headers=None, error=None):
+    def _refresh(self, content=b"", status=200, headers=None, error=None,
+                 addresses=("1.1.1.1",)):
         """Let the cron run against a fake server."""
         response = MagicMock(status_code=status, headers=headers or {})
         response.__enter__.return_value = response
         response.iter_content.return_value = [content]
+        found = [(0, 0, 0, "", (address, 443)) for address in addresses]
         with patch.object(requests, "get", side_effect=error,
-                          return_value=response) as get:
+                          return_value=response) as get, \
+                patch.object(socket, "getaddrinfo", return_value=found,
+                             side_effect=None if found else socket.gaierror):
             self.Blocklist._cron_refresh()
         return get
 
@@ -183,6 +192,12 @@ class TestBlocklistModel(TransactionCase):
                 {"content": drop_file("1.0.0.0/24").splitlines()[0]},
                 {"content": drop_file("1.0.0.0/24", records=2)},
                 {"content": drop_file("10.0.0.0/8")},
+                {"content": b"# nothing today\n"},
+                {"content": b"1.0.0.0/24\n<html>busy</html>"},
+                # a table: the first column is not the whole story
+                {"content": b"1.0.0.0\t1.0.0.255\t24"},
+                {"content": b"1.0.0.0-1.0.0.255"},
+                {"content": b"1.0.0.1\n" * (MAX_NETWORKS + 1)},
                 {"content": b"x" * (DOWNLOAD_MAX_BYTES + 1)},
                 {"error": requests.ConnectionError("secret address")}):
             with self.subTest(case=str(case)[:60]):
@@ -241,15 +256,126 @@ class TestBlocklistModel(TransactionCase):
             self.assertEqual(announce.call_count, 1)
 
     def test_access(self):
-        manager = new_test_user(self.env, "waf_blocklist_manager",
-                                "base.group_user,ow_shield.group_waf_manager")
         user = new_test_user(self.env, "waf_blocklist_user")
-        self.blocklist.with_user(manager).action = "block"
+        self.blocklist.with_user(self.manager).action = "block"
         self.assertEqual(self.blocklist.action, "block")
+        as_user = self.blocklist.with_user(user)
         with self.assertRaises(AccessError):
-            self.blocklist.with_user(manager).unlink()
+            as_user.read(["name"])
         with self.assertRaises(AccessError):
-            self.blocklist.with_user(user).read(["name"])
+            as_user.create({"name": "x", "url": "https://x.invalid/"})
+        with self.assertRaises(AccessError):
+            as_user.unlink()
+
+    def test_manager_adds_a_text_list(self):
+        form = Form(self.Blocklist.with_user(self.manager))
+        form.name = "Mine"
+        form.url = "https://mine.invalid/list.txt"
+        mine = form.save()
+        self.assertEqual(mine.action, "off")
+        self.assertFalse(mine.is_shipped)
+        self.blocklist.action = "off"
+        mine.action = "block"
+        self._refresh(
+            b"\xef\xbb\xbf# My list\xe9\r\n\r\n1.10.16.0/20 ; SBL1\r\n"
+            b"1.2.3.4 # seen today\r\n5.6.7.8/24\r\n10.0.0.0/8\r\n"
+            b"2a06:5280::1\r\n")
+        self.assertFalse(mine.last_error)
+        self.assertEqual(
+            mine.networks,
+            "1.10.16.0/20\n1.2.3.4/32\n5.6.7.0/24\n2a06:5280::1/128")
+        self.assertFalse(mine.notice)
+        mine.unlink()
+        self.assertFalse(mine.exists())
+
+    def test_create_switched_on_downloads_soon(self):
+        cron = self.env.ref("ow_shield.ir_cron_waf_blocklist")
+        triggers = self.env["ir.cron.trigger"].search_count
+        before = triggers([("cron_id", "=", cron.id)])
+        blocklists = self.Blocklist.with_user(self.manager)
+        blocklists.create({"name": "a", "url": "https://a.invalid/"})
+        self.assertEqual(triggers([("cron_id", "=", cron.id)]), before)
+        blocklists.create({"name": "b", "url": "https://b.invalid/",
+                           "action": "log"})
+        self.assertEqual(triggers([("cron_id", "=", cron.id)]), before + 1)
+
+    def test_source_must_be_https(self):
+        for url in ("http://list.invalid/", "list.invalid/x", "https://",
+                    "https:///x", "file:///etc/passwd", "https://x:port/"):
+            with self.subTest(url=url), self.assertRaises(ValidationError):
+                self.blocklist.url = url
+
+    def test_same_source_only_once(self):
+        with self.assertRaises(Exception) as caught, \
+                mute_logger("odoo.sql_db"), self.env.cr.savepoint():
+            self.Blocklist.create({
+                "name": "Again", "url": self.blocklist.url})
+        self.assertIn("waf_blocklist_url_uniq", str(caught.exception))
+
+    def test_source_inside_the_network_is_refused(self):
+        for addresses in (
+                ["127.0.0.1"], ["10.0.0.5"], ["169.254.169.254"],
+                ["100.64.0.1"], ["0.0.0.0"], ["::1"], ["fe80::1%eth0"],
+                ["fd00::1"], ["::ffff:127.0.0.1"], ["64:ff9b::a00:5"],
+                ["1.1.1.1", "192.168.1.1"], []):
+            with self.subTest(addresses=addresses):
+                self.blocklist.last_check = False
+                self.blocklist.last_error = False
+                self.assertFalse(self._refresh(addresses=addresses).called)
+                self.assertTrue(self.blocklist.last_error)
+        self.blocklist.last_check = False
+        self._refresh(b"1.2.3.4", addresses=["1.1.1.1", "2606:4700::1111"])
+        self.assertFalse(self.blocklist.last_error)
+
+    def test_other_source_starts_afresh(self):
+        self.blocklist.action = "block"
+        self._refresh(drop_file("1.10.16.0/20"),
+                      headers={"Last-Modified": "yesterday"})
+        with patch.object(type(self.env["waf.event"]),
+                          "_log_settings_change") as announce:
+            self.blocklist.url = self.blocklist.url
+            self.assertTrue(self.blocklist.version)
+            self.assertFalse(announce.called)
+            self.blocklist.with_user(self.manager).url = (
+                "https://other.invalid/")
+            announce.assert_called_once_with(
+                ["Source of blocklist changed: Test list"])
+        self.assertFalse(self.blocklist.networks)
+        self.assertFalse(self.blocklist.version)
+        get = self._refresh(b"1.2.3.4")
+        self.assertEqual(get.call_args.kwargs["headers"], {})
+        self.assertEqual(self.blocklist.networks, "1.2.3.4/32")
+
+    def test_deleting_a_blocking_list_is_announced(self):
+        self.blocklist.action = "block"
+        with patch.object(type(self.env["waf.event"]),
+                          "_log_settings_change") as announce:
+            self.blocklist.with_user(self.manager).unlink()
+            announce.assert_called_once_with(["Blocklist deleted: Test list"])
+
+    def test_shipped_lists_are_fixed(self):
+        shipped = self.env.ref("ow_shield.blocklist_spamhaus_drop_v4")
+        self.assertTrue(shipped.is_shipped)
+        as_manager = shipped.with_user(self.manager)
+        for vals in ({"url": "https://other.invalid/"}, {"name": "x"}):
+            with self.assertRaises(UserError):
+                as_manager.write(vals)
+        with self.assertRaises(UserError):
+            as_manager.unlink()
+        as_manager.action = "log"
+        self.assertEqual(shipped.action, "log")
+
+    def test_alert_escapes_the_name(self):
+        self.blocklist.name = "<b>x</b>"
+        self.blocklist.failing_since = (
+            fields.Datetime.now() - timedelta(days=3, minutes=1))
+        self.blocklist.last_check = (
+            fields.Datetime.now() - timedelta(minutes=61))
+        with patch.object(type(self.env["waf.config"]),
+                          "_notify_admins") as notify:
+            self._refresh(status=500)
+        self.assertIn("&lt;b&gt;x", notify.call_args.kwargs["body"])
+        self.assertIn("no earlier version", notify.call_args.kwargs["chat"])
 
     def test_neutralized_copy_does_not_download(self):
         sql = (Path(__file__).parents[1] / "data/neutralize.sql").read_text()

@@ -2,12 +2,17 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
+import socket
 import time
 from datetime import timedelta
 
 import requests
+from markupsafe import Markup
+from urllib3.util import parse_url
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -15,6 +20,7 @@ REFRESH_MINUTES = 60         # Spamhaus: never more than once an hour
 TIMEOUT = 10                 # seconds without any data
 DOWNLOAD_MAX_SECONDS = 30    # for the whole file
 DOWNLOAD_MAX_BYTES = 5 * 1024 * 1024
+MAX_NETWORKS = 50000         # compiling this takes every worker about 1 s
 ALERT_AFTER = timedelta(days=3)
 
 # A mistake at the publisher must not block half the internet or the local
@@ -35,8 +41,13 @@ class WafBlocklist(models.Model):
     _description = "OW Shield Public Blocklist"
     _order = "name, id"
 
-    name = fields.Char(required=True, readonly=True)
-    url = fields.Char(string="Source", required=True, readonly=True)
+    name = fields.Char(required=True)
+    url = fields.Char(
+        string="Source", required=True,
+        help="Address of the list, starting with https://. A text file with "
+             "one address or network per line, or a file in the JSON format "
+             "of Spamhaus DROP.")
+    is_shipped = fields.Boolean(compute="_compute_is_shipped")
     action = fields.Selection(
         [("off", "Off"), ("log", "Log only"), ("block", "Block")],
         required=True, default="off",
@@ -55,18 +66,83 @@ class WafBlocklist(models.Model):
     failing_since = fields.Datetime(readonly=True)
     last_error = fields.Char(readonly=True)
 
+    _url_uniq = models.Constraint(
+        "UNIQUE(url)", "This blocklist is already there.")
+
+    def _compute_is_shipped(self):
+        external_ids = self._get_external_ids()
+        for blocklist in self:
+            blocklist.is_shipped = any(
+                xmlid.startswith("ow_shield.")
+                for xmlid in external_ids.get(blocklist._origin.id, ()))
+
+    @api.constrains("url")
+    def _check_url(self):
+        for blocklist in self:
+            try:
+                parts = parse_url(blocklist.url)
+            except ValueError:
+                parts = None
+            if not parts or parts.scheme != "https" or not parts.host:
+                raise ValidationError(_(
+                    "The source of a blocklist must be a full address "
+                    "starting with https://."))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        blocklists = super().create(vals_list)
+        if any(blocklist.action != "off" for blocklist in blocklists):
+            self._trigger_refresh()
+        return blocklists
+
     def write(self, vals):
+        # an upgrade of the module (superuser) may correct its own lists
+        if not self.env.su and {"name", "url"} & vals.keys() and any(
+                blocklist.is_shipped for blocklist in self):
+            raise UserError(_(
+                "The name and source of a built-in blocklist are fixed. Add "
+                "your own blocklist instead."))
+        moved = self.filtered(
+            lambda blocklist: "url" in vals and blocklist.url != vals["url"])
+        blocking = self.filtered(lambda blocklist: blocklist.action == "block")
         if vals.get("action", "block") != "block":
-            lines = ["Blocklist no longer blocks: %s" % blocklist.name
-                     for blocklist in self if blocklist.action == "block"]
-            if lines:
-                self.env["waf.event"]._log_settings_change(lines)
+            self._announce("Blocklist no longer blocks: %s", blocking)
+        else:
+            self._announce("Source of blocklist changed: %s", blocking & moved)
         result = super().write(vals)
-        if vals.get("action", "off") != "off":
-            # sudo: firewall managers may not touch scheduled actions; this
-            # only asks our own one to run now instead of within 5 minutes
-            self.env.ref("ow_shield.ir_cron_waf_blocklist").sudo()._trigger()
+        if moved:
+            # the networks and the dates belong to the old source
+            super(WafBlocklist, moved).write(dict.fromkeys((
+                "networks", "version", "network_count", "notice",
+                "last_modified", "last_check", "last_update",
+                "failing_since", "last_error"), False))
+        if vals.get("action", "off") != "off" or any(
+                blocklist.action != "off" for blocklist in moved):
+            self._trigger_refresh()
         return result
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_shipped(self):
+        if any(blocklist.is_shipped for blocklist in self):
+            raise UserError(_(
+                "A built-in blocklist cannot be deleted. Switch it off "
+                "instead."))
+        self._announce(
+            "Blocklist deleted: %s",
+            self.filtered(lambda blocklist: blocklist.action == "block"))
+
+    @api.model
+    def _announce(self, text, blocklists):
+        """Record weakened protection; call this before the change."""
+        if blocklists:
+            self.env["waf.event"]._log_settings_change(
+                [text % blocklist.name for blocklist in blocklists])
+
+    @api.model
+    def _trigger_refresh(self):
+        # sudo: firewall managers may not touch scheduled actions; this
+        # only asks our own one to run now instead of within 5 minutes
+        self.env.ref("ow_shield.ir_cron_waf_blocklist").sudo()._trigger()
 
     # ---------------------------------------------------------- refreshing
 
@@ -101,15 +177,39 @@ class WafBlocklist(models.Model):
         # once per outage: on the first check past the limit
         alert_at = since + ALERT_AFTER
         if previous and previous < alert_at <= now:
-            text = ("Blocklist %s has not been refreshed for %d days. The "
-                    "last good version stays in use. Reason: %s"
-                    % (self.name, ALERT_AFTER.days, message))
+            text = ("Blocklist %s has not been refreshed for %d days. %s "
+                    "Reason: %s" % (
+                        self.name, ALERT_AFTER.days,
+                        "The last good version stays in use." if self.version
+                        else "There is no earlier version to use.", message))
             self.env["waf.config"].get_singleton()._notify_admins(
                 subject="OW Shield: blocklist not refreshed",
-                body="<p>%s</p>" % text, chat=text, severity="medium")
+                body=Markup("<p>%s</p>") % text, chat=text, severity="medium")
+
+    def _check_host(self):
+        """Refuse a source inside the network of the server.
+
+        A firewall manager chooses the address, the server opens it. A name
+        that points elsewhere by the time of the download gains nothing: no
+        request is sent before the certificate matches the name.
+        """
+        parts = parse_url(self.url)
+        try:
+            found = socket.getaddrinfo(
+                parts.host.strip("[]"), parts.port or 443,
+                type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError):
+            raise RefreshError("The server name is unknown") from None
+        for *_info, address in found:
+            ip = ipaddress.ip_address(address[0].split("%")[0])
+            if not ip.is_global or not self._is_usable(
+                    ipaddress.ip_network(ip)):
+                raise RefreshError("The source is not on the public internet")
 
     def _download(self):
         """Values of the new version, {} when nothing changed."""
+        if not self.is_shipped:
+            self._check_host()
         headers = {}
         if self.version and self.last_modified:
             headers["If-Modified-Since"] = self.last_modified
@@ -120,6 +220,9 @@ class WafBlocklist(models.Model):
                               allow_redirects=False, stream=True) as response:
                 if response.status_code == 304 and headers:
                     return {}
+                if 300 <= response.status_code < 400:
+                    raise RefreshError("The list has moved: enter the address "
+                                       "it forwards to")
                 if response.status_code != 200:
                     raise RefreshError("The server answered HTTP %d"
                                        % response.status_code)
@@ -145,22 +248,20 @@ class WafBlocklist(models.Model):
 
     @api.model
     def _parse(self, content):
-        """(networks, copyright notice) of a Spamhaus DROP file: one JSON
-        object per line, the last one holding the number of records."""
-        found, metadata = [], {}
+        """(networks, copyright notice) of a downloaded file."""
+        text = content.decode("utf-8-sig", errors="replace")
         try:
-            for line in content.decode().splitlines():
-                if not line.strip():
-                    continue
-                row = json.loads(line)
-                if row.get("type") == "metadata":
-                    metadata = row
-                else:
-                    found.append(ipaddress.ip_network(row["cidr"]))
+            if text.lstrip().startswith("{"):
+                found, notice = self._parse_drop(text)
+            else:
+                found, notice = self._parse_text(text), False
         except (ValueError, KeyError, TypeError, AttributeError):
             raise RefreshError("The file has an unknown format") from None
-        if not found or metadata.get("records") != len(found):
-            raise RefreshError("The file is incomplete")
+        if not found:
+            raise RefreshError("The file is empty")
+        if len(found) > MAX_NETWORKS:
+            raise RefreshError(
+                "The list has more than %d networks" % MAX_NETWORKS)
         usable = [net for net in found if self._is_usable(net)]
         if len(usable) < len(found):
             _logger.warning(
@@ -168,6 +269,35 @@ class WafBlocklist(models.Model):
                 "were skipped", len(found) - len(usable))
         if not usable:
             raise RefreshError("The file has no usable networks")
+        return [str(net) for net in usable], notice
+
+    @api.model
+    def _parse_text(self, text):
+        """One address or network per line; # and ; start a comment.
+
+        Anything else on a line makes the whole file unknown: in a table the
+        first column alone would be a guess.
+        """
+        lines = (re.split("[#;]", line, maxsplit=1)[0].strip()
+                 for line in text.splitlines())
+        return [ipaddress.ip_network(line, strict=False)
+                for line in lines if line]
+
+    @api.model
+    def _parse_drop(self, text):
+        """Spamhaus DROP: one JSON object per line, the last one holding the
+        number of records."""
+        found, metadata = [], {}
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if row.get("type") == "metadata":
+                metadata = row
+            else:
+                found.append(ipaddress.ip_network(row["cidr"]))
+        if metadata.get("records") != len(found):
+            raise RefreshError("The file is incomplete")
         # the terms of use ask to keep the date and the copyright text
         notice = str(metadata.get("copyright") or "")
         try:
@@ -177,7 +307,7 @@ class WafBlocklist(models.Model):
             notice = "%s, %s UTC" % (notice, published)
         except (KeyError, TypeError, OverflowError):
             pass
-        return [str(net) for net in usable], notice
+        return found, notice
 
     @api.model
     def _is_usable(self, net):
