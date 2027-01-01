@@ -2,6 +2,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import re
 import socket
 import time
@@ -21,6 +22,7 @@ DOWNLOAD_MAX_SECONDS = 30    # for the whole file
 DOWNLOAD_MAX_BYTES = 5 * 1024 * 1024
 MAX_NETWORKS = 50000         # compiling this takes every worker about 1 s
 ALERT_AFTER = timedelta(days=3)
+MIN_INTERVAL = timedelta(hours=1)    # the limit of Spamhaus, for any list
 
 # A mistake at the publisher must not block half the internet or the local
 # network: wider prefixes and special-purpose ranges are never taken over.
@@ -163,6 +165,34 @@ class WafBlocklist(models.Model):
             last_check = blocklist.last_check
             if not last_check or last_check <= now - timedelta(hours=hours):
                 blocklist._refresh()
+
+    def action_fetch_now(self):
+        """Download the list at once, also when it is off: a way to try a
+        source before it blocks anybody."""
+        self.ensure_one()
+        self.check_access("write")
+        since = self.last_check and fields.Datetime.now() - self.last_check
+        if since and since < MIN_INTERVAL:
+            kind = "warning"
+            message = _(
+                "This list was already checked less than an hour ago. Try "
+                "again in %s minutes: publishers refuse servers that "
+                "download too often.",
+                math.ceil((MIN_INTERVAL - since).total_seconds() / 60))
+        else:
+            self._refresh()
+            if self.last_error:
+                kind, message = "danger", self.last_error
+            else:
+                kind = "success"
+                message = _("%s networks loaded.", self.network_count)
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {"title": self.name, "message": message, "type": kind,
+                       "next": {"type": "ir.actions.client",
+                                "tag": "soft_reload"}},
+        }
 
     def _refresh(self):
         self.ensure_one()

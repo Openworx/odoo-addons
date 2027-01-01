@@ -21,6 +21,10 @@
         <field name="model">waf.blocklist</field>
         <field name="arch" type="xml">
             <form duplicate="0">
+                <header>
+                    <button name="action_fetch_now" type="object"
+                            string="Test &amp; Fetch Now" class="btn-primary"/>
+                </header>
                 <sheet>
                     <div class="oe_title">
                         <field name="is_shipped" invisible="1"/>

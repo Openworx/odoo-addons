@@ -124,6 +124,15 @@ class TestBlocklistModel(TransactionCase):
             self.Blocklist._cron_refresh()
         return get
 
+    def _fetch_now(self, content=b"", **response):
+        blocklist = self.blocklist.with_user(self.manager)
+        with patch.object(type(self.Blocklist), "_cron_refresh",
+                          lambda _self: results.append(
+                              blocklist.action_fetch_now())):
+            results = []
+            get = self._refresh(content, **response)
+        return get.called, results[0]["params"]
+
     def _rewind(self, **delta):
         self.blocklist.last_check -= timedelta(**delta)
 
@@ -159,6 +168,38 @@ class TestBlocklistModel(TransactionCase):
         self.assertFalse(self._refresh().called)
         self._rewind(minutes=3)
         self.assertTrue(self._refresh(drop_file("1.10.16.0/20")).called)
+
+    def test_fetch_now(self):
+        self.blocklist.action = "off"
+        called, result = self._fetch_now(b"1.2.3.4\n1.10.16.0/20")
+        self.assertTrue(called)
+        self.assertEqual(result["type"], "success")
+        self.assertIn("2", result["message"])
+        self.assertEqual(self.blocklist.network_count, 2)
+        self.assertEqual(self.blocklist.action, "off")
+        # the button is no way around the limit of once an hour
+        self._rewind(minutes=50)
+        called, result = self._fetch_now(b"1.2.3.4")
+        self.assertFalse(called)
+        self.assertEqual(result["type"], "warning")
+        self.assertIn("10 minutes", result["message"])
+        self._rewind(minutes=11)
+        called, result = self._fetch_now(b"<html>")
+        self.assertTrue(called)
+        self.assertEqual(result["type"], "danger")
+        self.assertEqual(result["message"], self.blocklist.last_error)
+        self.assertEqual(self.blocklist.network_count, 2)
+
+    def test_fetch_now_needs_a_manager(self):
+        user = new_test_user(self.env, "waf_blocklist_fetch_user")
+        with self.assertRaises(AccessError):
+            self.blocklist.with_user(user).action_fetch_now()
+
+    def test_login_in_the_source_stays_out_of_messages(self):
+        self.blocklist.url = "https://me:s3cret@list.invalid/ips"
+        self._refresh(error=requests.ConnectionError("https://me:s3cret@x"))
+        self.assertTrue(self.blocklist.last_error)
+        self.assertNotIn("s3cret", self.blocklist.last_error)
 
     def test_own_interval(self):
         self.blocklist.with_user(self.manager).refresh_hours = 24
