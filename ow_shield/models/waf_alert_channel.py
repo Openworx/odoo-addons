@@ -347,21 +347,27 @@ class WafAlertMessage(models.Model):
         """
         in_cron = bool(self.env.context.get("ir_cron_progress_id"))
         expired = fields.Datetime.now() - timedelta(hours=GIVE_UP_HOURS)
-        sent, failing = 0, set()
-        for message in self.search([], limit=BATCH):
+        sent, failing = 0, []
+        for _attempt in range(BATCH):
+            # searched again for each one: what waits for a dead channel must
+            # not take the places of messages for the others
+            message = self.search(
+                [("channel_id", "not in", failing)], limit=1)
+            if not message:
+                break
             channel = message.channel_id
-            if channel.id in failing:
-                continue
             try:
                 channel._post(message.title, message.body, message.severity)
             except DeliveryError as error:
                 channel.last_error = str(error)
                 _logger.warning("OW Shield: alert channel %s (%d): %s",
                                 channel.name, channel.id, error)
-                if not error.permanent:
-                    failing.add(channel.id)
-                if error.permanent or message.create_date < expired:
+                if error.permanent:
                     message.unlink()
+                else:
+                    failing.append(channel.id)
+                    self.search([("channel_id", "=", channel.id),
+                                 ("create_date", "<", expired)]).unlink()
             else:
                 channel.write({"last_sent": fields.Datetime.now(),
                                "last_error": False})
