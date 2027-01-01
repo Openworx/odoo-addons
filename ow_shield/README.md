@@ -70,3 +70,49 @@ CrowdSec documentation and has not been tried with a real account.
 - At most 50,000 networks and 5 MB per list.
 - Private networks and very wide ones are skipped.
 - A list is downloaded at most once an hour, also with the button.
+
+## Scanners and floods
+
+**OW Shield > Configuration > Settings > Scanners and floods** watches for an
+address that triggers no rule but behaves like a scanner:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Action | Log only | *Block* refuses the address for a while, in the Enforce mode |
+| Missing pages (404) | 40 in 5 minutes | 0 = no limit |
+| Requests per minute | 300 | 0 = no limit, otherwise at least 60 |
+
+Logged-in employees, allowed addresses, images and style files do not count.
+
+Look in **Logs > Traffic Log** for *too many missing pages* and *too many
+requests* before you choose *Block*. Three kinds of visitors can show up there
+without doing harm: search engines that still know your old pages, an office
+where everybody shares one address, and programs that use the Odoo API. Put
+the last two on the **Block & Allow List** as *Allow*.
+
+Scanners that give their name are recognised without counting, by the rule
+*Attack tooling user agent*: Nikto, sqlmap, Nuclei, Nmap, ffuf, gobuster,
+feroxbuster, httpx, WPScan, ARTEX and others. In the Enforce mode they are
+refused at their first request. A name is easily changed: recent versions of
+Nikto and Nuclei can pass for a browser, and ARTEX only says who it is when its
+user switches that on. The counting above is what is left to notice those.
+
+The limit on requests is approximate: it is counted in steps of up to 20 for
+each worker process.
+
+## Logins
+
+Under **Watch critical changes** in the same settings. Alerts go to **Logs >
+Security Events**, and by e-mail and chat from the severity you chose.
+
+- **Logins From a New Country** (on): a user with backend access logs in from
+  a country they did not use in the past year. It needs the free MaxMind
+  GeoLite2 Country database. The first login of a user sets the starting
+  point. A VPN counts as the country it ends in.
+- **Leaked Administrator Passwords** (off): when an administrator logs in with
+  a password, the server asks [Have I Been
+  Pwned](https://haveibeenpwned.com/API/v3#PwnedPasswords) in the background
+  whether that password is in a public data leak. Only the first 5 characters
+  of its SHA-1 hash leave the server. You get a reminder every 7 days until it
+  is changed; the login is never refused. Logins with an API key, a passkey or
+  an LDAP password are not checked.

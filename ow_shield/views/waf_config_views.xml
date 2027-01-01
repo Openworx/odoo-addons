@@ -90,6 +90,10 @@
                                    widget="boolean_toggle"/>
                             <field name="export_alert_rows"
                                    invisible="not watch_exports"/>
+                            <field name="watch_logins"
+                                   widget="boolean_toggle"/>
+                            <field name="check_leaked_passwords"
+                                   widget="boolean_toggle"/>
                         </group>
                         <group string="Alerts">
                             <field name="alert_email"
@@ -124,6 +128,19 @@
                                    invisible="not login_fail_enabled"/>
                             <field name="login_fail_minutes"
                                    invisible="not login_fail_enabled"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Scanners and floods">
+                            <field name="probe_action" string="Action"/>
+                            <field name="probe_max"
+                                   invisible="probe_action == 'off'"/>
+                            <field name="probe_window"
+                                   invisible="probe_action == 'off'"/>
+                            <field name="flood_max"
+                                   invisible="probe_action == 'off'"/>
+                            <field name="probe_minutes"
+                                   invisible="probe_action != 'block'"/>
                         </group>
                     </group>
                     <group string="Database master password"

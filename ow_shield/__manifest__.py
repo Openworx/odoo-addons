@@ -34,6 +34,10 @@ Firewall
     * Brute-force protection on top of the core login cooldown: per-IP
       failure counters shared across workers, with automatic IP lockout
       and recovery email; a successful login clears the counter.
+    * Scanners and floods: an address that asks for too many missing pages
+      or sends too many requests is logged (default) or blocked for a while.
+      Counted across all worker processes; logged-in employees and allowed
+      addresses do not count.
     * Database master-password brute-force protection: every confirmed
       failed master-password check (web manager, XML-RPC, JSON-RPC)
       counts against one instance-wide per-source counter; past the
@@ -58,6 +62,10 @@ Critical changes & alerts
     * Records new administrators, new API keys, changed bank accounts,
       automations with (suspicious) code and data exports, with who did it
       and from which address. What was rolled back is not reported.
+    * Reports a backend login from a country that is new for that user, and
+      from two countries within two hours (needs the GeoLite2 database).
+    * Optionally checks the password of administrators, when they log in,
+      against the public data leaks of Have I Been Pwned (off by default).
     * Alerts by e-mail and to ntfy, Mattermost, Slack and Google Chat, from
       a severity you choose. Queued, so a slow chat server never delays a
       request or a user.
@@ -88,7 +96,9 @@ Design notes
       registry loading leaves a brief unguarded window after each restart).
     * No data leaves your server (rule updates are bundled, opt-in), except
       the alerts to the chat channels you add yourself. Public blocklists
-      are downloaded only when you switch one on; nothing is uploaded.
+      are downloaded only when you switch one on; nothing is uploaded. The
+      leaked password check, off by default, sends the first 5 characters of
+      a hash: never the password or who it belongs to.
     * The traffic log is sanitised at write time: credential values in
       stored query strings (password, access token, ...) are replaced by
       [redacted] on their way into the row, before anything is stored.
@@ -96,7 +106,7 @@ Design notes
       is a configured trusted proxy (default: localhost), so spoofed XFF
       headers from the internet are ignored.
 """,
-    "version": "19.0.1.2.2",
+    "version": "19.0.1.3.0",
     "category": "Security",
     "author": "Openworx",
     "website": "https://www.openworx.nl",

@@ -105,6 +105,26 @@ class WafConfig(models.Model):
     login_fail_window = fields.Integer(default=30, string="Window (minutes)")
     login_fail_minutes = fields.Integer(default=60, string="Lockout (minutes)")
 
+    # Addresses that attack no rule but behave like a scanner. Counted in
+    # core/middleware._watch_request and _watch_response.
+    probe_action = fields.Selection(
+        [("off", "Off"), ("log", "Log only"), ("block", "Block")],
+        string="Scanners and Floods", default="log", required=True,
+        help="What to do with an address that asks for too many missing pages "
+             "or sends too many requests. Logged-in employees, allowed "
+             "addresses, images and style files do not count. Search engines "
+             "ask for old pages too: look in the traffic log before you "
+             "choose Block. Blocking needs the Enforce mode.")
+    probe_max = fields.Integer(
+        default=40, string="Missing pages (404)", help="0 = no limit")
+    probe_window = fields.Integer(default=5, string="Counted over (minutes)")
+    flood_max = fields.Integer(
+        default=300, string="Requests per minute",
+        help="0 = no limit, otherwise at least 60. Everybody behind one "
+             "office address counts together, and so does a program that uses "
+             "the Odoo API.")
+    probe_minutes = fields.Integer(default=60, string="Block for (minutes)")
+
     # ------------------------------------------------ database master password
     # A third layer, separate from the two above and from the endpoint-policy
     # layer (the settings form explains the difference to admins): it counts
@@ -172,6 +192,20 @@ class WafConfig(models.Model):
              "servers, runs SQL, touches rights or credentials, or is "
              "obfuscated.")
     watch_exports = fields.Boolean(string="Data Exports", default=True)
+    watch_logins = fields.Boolean(
+        string="Logins From a New Country", default=True,
+        help="A user with backend access logs in from a country they did not "
+             "use in the past year. Critical for administrators, high for "
+             "others. Two known countries within two hours is medium. Needs "
+             "a MaxMind GeoLite2 Country database (server option "
+             "geoip_country_db).")
+    check_leaked_passwords = fields.Boolean(
+        string="Leaked Administrator Passwords",
+        help="When an administrator logs in with a password, ask Have I Been "
+             "Pwned (api.pwnedpasswords.com) whether it is in a public data "
+             "leak. Only the first 5 characters of a hash are sent, never the "
+             "password or the user. Repeated every 7 days as long as the "
+             "password is in use; the login itself is never refused.")
     export_alert_rows = fields.Integer(
         string="Large Export From", default=1000,
         help="An export of at least this many records is high instead of "
@@ -237,10 +271,14 @@ class WafConfig(models.Model):
                 lines.append("Firewall no longer blocks (mode: %s)"
                              % vals["mode"])
             for name in ("watch_admins", "watch_api_keys", "watch_banks",
-                         "watch_automations", "watch_exports"):
+                         "watch_automations", "watch_exports",
+                         "watch_logins", "check_leaked_passwords"):
                 if rec[name] and not vals.get(name, True):
                     lines.append("No longer watched: %s"
                                  % rec._fields[name].string)
+            if rec.probe_action == "block" \
+                    and vals.get("probe_action", "block") != "block":
+                lines.append("Scanners and floods no longer blocked")
             if rank.get(vals.get("change_alert_level"), 0) \
                     > rank[rec.change_alert_level]:
                 lines.append("Alerts now only for: %s"
@@ -273,6 +311,21 @@ class WafConfig(models.Model):
                     raise ValidationError(_(
                         "Master-password protection settings must be "
                         "positive integers (%s)." % fname))
+
+    @api.constrains("probe_max", "probe_window", "flood_max", "probe_minutes")
+    def _check_probe_values(self):
+        for rec in self:
+            # counters are kept for two hours (middleware.LOCKOUT_RETENTION)
+            if rec.probe_max < 0 or not 1 <= rec.probe_window <= 60 \
+                    or rec.probe_minutes < 1:
+                raise ValidationError(_(
+                    "Scanners and floods: the limit cannot be negative, the "
+                    "counting period is 1 to 60 minutes, and a block takes "
+                    "at least 1 minute."))
+            if rec.flood_max and rec.flood_max < 60:
+                raise ValidationError(_(
+                    "The requests per minute must be 0 (no limit) or at least "
+                    "60: one page of an online shop already takes dozens."))
 
     @api.constrains("body_scan_max")
     def _check_body_scan_max(self):
@@ -681,6 +734,7 @@ class WafConfig(models.Model):
         if expired:
             expired.write({"active": False})
         self.env["waf.event"]._prune(cfg.retention_days or 30)
+        self.env["waf.login.country"].sudo()._prune()
         return {"hits": removed, "expired_entries": count}
 
     @api.model
