@@ -22,7 +22,8 @@ class WafHit(models.Model):
     category = fields.Char(readonly=True)
     severity = fields.Integer(readonly=True)
     kind = fields.Selection(
-        [("ip", "IP entry"), ("country", "Country"), ("rule", "Rule"),
+        [("ip", "IP entry"), ("blocklist", "Blocklist"),
+         ("country", "Country"), ("rule", "Rule"),
          ("endpoint", "Endpoint policy"),
          ("master", "Master password"),
          ("recovery", "Recovery"),

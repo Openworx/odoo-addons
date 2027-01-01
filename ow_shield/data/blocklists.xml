@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- No noupdate: a changed address must reach existing databases. The
+         administrator's choice (action) is not listed here, so an upgrade
+         leaves it alone. -->
+    <record id="blocklist_spamhaus_drop_v4" model="waf.blocklist">
+        <field name="name">Spamhaus DROP (IPv4)</field>
+        <field name="url">https://www.spamhaus.org/drop/drop_v4.json</field>
+    </record>
+    <record id="blocklist_spamhaus_drop_v6" model="waf.blocklist">
+        <field name="name">Spamhaus DROP (IPv6)</field>
+        <field name="url">https://www.spamhaus.org/drop/drop_v6.json</field>
+    </record>
+</odoo>

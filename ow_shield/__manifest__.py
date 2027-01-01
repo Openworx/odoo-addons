@@ -16,6 +16,8 @@ Firewall
       optional), rate-based auto-lockouts whose attack and login-failure
       counters are shared by every worker process, so the threshold means
       the same on 1 or 10 workers.
+    * Public blocklists of hijacked and criminal networks (off by default),
+      refreshed every hour, per list log only or block.
     * Curated, versioned rule packs tuned for Odoo (SQLi, XSS, SSTI, path
       traversal, shellshock/log4j, scanner/bad-bot user agents, probes
       against /web/database/*, .env, .git, xmlrpc, ...).
@@ -84,7 +86,8 @@ Design notes
       then preloads each worker's registry at boot; without it, lazy
       registry loading leaves a brief unguarded window after each restart).
     * No data leaves your server (rule updates are bundled, opt-in), except
-      the alerts to the chat channels you add yourself.
+      the alerts to the chat channels you add yourself. Public blocklists
+      are downloaded only when you switch one on; nothing is uploaded.
     * The traffic log is sanitised at write time: credential values in
       stored query strings (password, access token, ...) are replaced by
       [redacted] on their way into the row, before anything is stored.
@@ -92,7 +95,7 @@ Design notes
       is a configured trusted proxy (default: localhost), so spoofed XFF
       headers from the internet are ignored.
 """,
-    "version": "19.0.1.1.0",
+    "version": "19.0.1.2.0",
     "category": "Security",
     "author": "Openworx",
     "website": "https://www.openworx.nl",
@@ -112,11 +115,13 @@ Design notes
         "security/ir.model.access.csv",
         "data/crons.xml",
         "data/ruleset_load.xml",
+        "data/blocklists.xml",
         "views/waf_hit_views.xml",
         "views/waf_rule_views.xml",
         "views/waf_endpoint_policy_views.xml",
         "views/waf_exception_views.xml",
         "views/waf_ip_entry_views.xml",
+        "views/waf_blocklist_views.xml",
         "views/waf_scan_views.xml",
         "views/waf_finding_views.xml",
         "views/res_device_views.xml",

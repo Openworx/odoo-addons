@@ -3652,3 +3652,73 @@ class TestFirewallHttp(HttpCase):
                     [("network", "=", ip + "/32")]).unlink()))
             middleware._recent_alerts.clear()
             middleware._alert_history.clear()
+
+    def test_92_public_blocklist(self):
+        ip = "203.0.113.200"  # on no real list
+
+        def _set(action, mode="enforce", networks="203.0.113.192/28",
+                 version="v1"):
+            def _write(env):
+                env["waf.config"].get_singleton().mode = mode
+                blocklist = env["waf.blocklist"].search(
+                    [("name", "=", "test_92")])
+                if not blocklist:
+                    blocklist = env["waf.blocklist"].create({
+                        "name": "test_92", "url": "https://list.invalid/"})
+                blocklist.write({"action": action, "networks": networks,
+                                 "version": version})
+            self._dbwrite(_write)
+
+        def _get(path, address=ip):
+            return self.url_open(
+                path, headers={"X-Real-IP": address}).status_code
+
+        def _rows(path):
+            return [(r["kind"], r["name"], r["blocked"])
+                    for r in self._hit_rows(path) if r["kind"] == "blocklist"]
+
+        listed = ("blocklist", "listed in test_92")
+        try:
+            _set("block")
+            self.assertEqual(_get("/robots.txt?a"), 403)
+            self.assertEqual(_rows("/robots.txt"), [(*listed, True)])
+            self.assertNotEqual(_get("/robots.txt", "203.0.113.220"), 403)
+
+            # the workers pick up a new version without a restart; the
+            # snapshot expires by itself, the compiled list must follow
+            _get("/robots.txt")
+            with db_connect(self.env.cr.dbname).cursor() as cr:
+                cr.execute("UPDATE waf_blocklist SET networks = '203.0.113.224/28',"
+                           " version = 'v2' WHERE name = 'test_92'")
+                cr.commit()
+            middleware._snaps.clear()
+            self.assertNotEqual(_get("/robots.txt"), 403)
+            self.assertEqual(_get("/robots.txt", "203.0.113.225"), 403)
+
+            # learning mode only logs
+            _set("block", mode="learning")
+            self.assertNotEqual(_get("/web/login"), 403)
+            self.assertEqual(_rows("/web/login"), [(*listed, False)])
+
+            # log only: one line per address, and the rules still bite
+            _set("log")
+            self.assertNotEqual(_get("/web/health"), 403)
+            self.assertNotEqual(_get("/web/health"), 403)
+            self.assertEqual(_rows("/web/health"), [(*listed, False)])
+            self.assertEqual(_get("/waf-test-blockme"), 403)
+
+            _set("off")
+            self.assertNotEqual(_get("/robots.txt"), 403)
+            self.assertNotIn("test_92", [
+                b["name"] for b in middleware._get_snapshot(
+                    self.env.cr.dbname)["blocklists"]])
+        finally:
+            self._dbwrite(lambda env: (
+                env["waf.blocklist"].search(
+                    [("name", "=", "test_92")]).unlink(),
+                env["waf.hit"].search([]).unlink(),
+                env["waf.event"].search([]).unlink(),
+                env["mail.mail"].sudo().search(
+                    [("subject", "=like", "OW Shield%")]).unlink(),
+                env["waf.config"].get_singleton().write(
+                    {"mode": "enforce"})))
