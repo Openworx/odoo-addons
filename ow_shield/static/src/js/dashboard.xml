@@ -36,6 +36,14 @@
                                 title="Configuration"><i class="fa fa-cog"/></button>
                     </div>
 
+                    <div t-if="!state.data.setup_done" role="alert"
+                         class="alert alert-info d-flex flex-wrap align-items-center gap-2">
+                        <span class="me-auto"><b>New here?</b> Set up OW Shield in five short steps.</span>
+                        <button class="btn btn-primary btn-sm"
+                                t-on-click="() => this.open('action_waf_setup')">
+                            <i class="fa fa-magic me-1"/>Start Setup</button>
+                    </div>
+
                     <!-- =================================================== tiles -->
                     <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 g-3 mb-4">
                         <div class="col">
@@ -200,14 +208,20 @@
                                          class="o_waf-chart-empty text-muted">
                                         <t t-if="!state.data.country_ready">
                                             <i class="fa fa-map-o me-2"/>
-                                            Country detection needs the MaxMind
-                                            GeoLite2-Country database on the server
-                                            (<code>geoip_country_db</code>) —
-                                            traffic is still inspected and blocked without it.
+                                            Country detection needs a country database:
+                                            choose one in the settings. Traffic is still
+                                            inspected and blocked without it.
                                         </t>
                                         <t t-else="">
                                             No geolocated events in this period.
                                         </t>
+                                    </div>
+                                    <div t-if="state.data.country_source !== 'none'"
+                                         class="small text-muted text-end px-2">
+                                        <a t-if="state.data.country_source === 'dbip'"
+                                           href="https://db-ip.com" target="_blank">IP Geolocation by DB-IP</a>
+                                        <t t-else="">Includes GeoLite Data created by MaxMind, available from
+                                            <a href="https://www.maxmind.com" target="_blank">maxmind.com</a></t>
                                     </div>
                                 </div>
                             </div>

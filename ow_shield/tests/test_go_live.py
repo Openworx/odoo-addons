@@ -78,6 +78,14 @@ class TestGoLive(TransactionCase):
         form = self._wizard("waf.go.live")
         self.assertEqual((form.request_count, form.employee_ip_count), (9, 0))
 
+    def test_05_internal_address_is_not_selected(self):
+        self.env["res.device.log"].search(
+            [("ip_address", "=", "8.8.4.2")]).ip_address = "172.18.0.1"
+        self._hits("172.18.0.1", 1)
+        line = self._wizard("waf.allow.suggest").save().line_ids.filtered(
+            lambda l: l.ip == "172.18.0.1")
+        self.assertEqual((line.employees, line.selected), ("Anna", False))
+
     def test_03_no_end_date_and_nothing_selected(self):
         wizard = self._wizard("waf.allow.suggest").save()
         wizard.days = "0"

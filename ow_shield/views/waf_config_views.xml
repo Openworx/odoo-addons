@@ -12,6 +12,8 @@
                             string="Allow My Current IP (72h)"/>
                     <button name="action_reload_rules" type="object"
                             string="Reload Built-in Rules"/>
+                    <button name="action_setup" type="object"
+                            string="Setup"/>
                     <field name="mode" widget="statusbar"
                            statusbar_visible="off,learning,enforce"/>
                 </header>
@@ -44,6 +46,18 @@
                             <field name="live_sessions" widget="statinfo"
                                    string="Live Sessions"/>
                         </button>
+                    </div>
+                    <field name="setup_done" invisible="1"/>
+                    <div invisible="setup_done"
+                         class="alert alert-info o_waf_mode-banner mb-3"
+                         role="alert">
+                        <p>
+                            <b>New here?</b> Set up OW Shield in five short
+                            steps.
+                        </p>
+                        <button name="action_setup" type="object"
+                                string="Start Setup" icon="fa-magic"
+                                class="btn btn-primary"/>
                     </div>
                     <widget name="web_ribbon" title="Learning"
                             bg_color="text-bg-warning"
@@ -84,12 +98,50 @@
                                    invisible="country_mode == 'off'"/>
                             <div class="alert alert-warning mb-2" role="alert"
                                  colspan="2"
-                                 invisible="country_mode == 'off' or not geoip_missing">
+                                 invisible="country_mode == 'off' or not geoip_missing or country_source != 'none'">
                                 <b>Does nothing yet:</b> this server has no
-                                country database. Put the free MaxMind
-                                <i>GeoLite2-Country.mmdb</i> on the server, set
-                                <code>geoip_country_db</code> in odoo.conf to
-                                its path and restart Odoo.
+                                country database. Choose one below.
+                            </div>
+                            <div class="alert alert-danger mb-2" role="alert"
+                                 colspan="2"
+                                 invisible="not own_country_warning">
+                                <field name="own_country_warning"
+                                       readonly="1" nolabel="1"/>
+                            </div>
+                            <field name="country_source"/>
+                            <field name="maxmind_account"
+                                   invisible="country_source != 'maxmind'"
+                                   required="country_source == 'maxmind'"/>
+                            <field name="maxmind_key" password="1"
+                                   invisible="country_source != 'maxmind'"
+                                   required="country_source == 'maxmind'"/>
+                            <div class="text-muted" colspan="2"
+                                 invisible="country_source == 'none' or country_db_info or country_db_error">
+                                The first download starts within a minute after
+                                saving.
+                            </div>
+                            <field name="country_db_info"
+                                   invisible="not country_db_info"/>
+                            <field name="country_db_path"
+                                   invisible="not country_db_path"/>
+                            <field name="country_db_error"
+                                   class="text-danger"
+                                   invisible="not country_db_error"/>
+                            <div class="text-muted" colspan="2"
+                                 invisible="country_source == 'none'">
+                                <button name="action_country_db_fetch"
+                                        type="object"
+                                        class="btn-link p-0 me-2"
+                                        string="Download Now"/>
+                                <a href="https://db-ip.com" target="_blank"
+                                   invisible="country_source != 'dbip'">IP
+                                Geolocation by DB-IP</a>
+                                <span invisible="country_source != 'maxmind'">
+                                    Includes GeoLite Data created by MaxMind,
+                                    available from
+                                    <a href="https://www.maxmind.com"
+                                       target="_blank">maxmind.com</a>
+                                </span>
                             </div>
                         </group>
                         <group string="Inspection &amp; retention">
@@ -116,12 +168,10 @@
                             <field name="geoip_missing" invisible="1"/>
                             <div class="alert alert-warning mb-2" role="alert"
                                  colspan="2"
-                                 invisible="not watch_logins or not geoip_missing">
+                                 invisible="not watch_logins or not geoip_missing or country_source != 'none'">
                                 <b>Does nothing yet:</b> this server has no
-                                country database. Put the free MaxMind
-                                <i>GeoLite2-Country.mmdb</i> on the server, set
-                                <code>geoip_country_db</code> in odoo.conf to
-                                its path and restart Odoo.
+                                country database. Choose one under <i>Traffic
+                                &amp; trust</i>.
                             </div>
                             <field name="check_leaked_passwords"
                                    widget="boolean_toggle"/>

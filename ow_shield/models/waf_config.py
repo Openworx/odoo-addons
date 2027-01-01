@@ -1,7 +1,10 @@
 import html
+import ipaddress
 import logging
 import secrets
 from datetime import timedelta
+
+from markupsafe import Markup
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -64,6 +67,8 @@ class WafConfig(models.Model):
              "are denied. Enforce: matching requests are blocked. Start in learning "
              "mode for a few days, review the traffic log, then switch to enforce.",
     )
+    setup_done = fields.Boolean(readonly=True, copy=False)
+    go_live_reminder = fields.Date(readonly=True, copy=False)
     trusted_proxies = fields.Text(
         default=_default_trusted_proxies,
         help="CIDRs of proxies allowed to speak for a client (X-Real-IP / "
@@ -74,8 +79,8 @@ class WafConfig(models.Model):
     country_mode = fields.Selection(
         [("off", "Disabled"), ("allow", "Allow listed countries only"),
          ("deny", "Block listed countries")], default="off",
-        help="Requires a MaxMind GeoLite2 Country database configured via the "
-             "odoo server option geoip_country_db.")
+        help="Needs a country database, see the setting below. Visitors "
+             "whose country is unknown are never blocked by this.")
     country_ids = fields.Many2many(
         "res.country", "waf_config_country_ids", "waf_config_id", "res_country_id",
         string="Countries")
@@ -193,8 +198,7 @@ class WafConfig(models.Model):
         help="A user with backend access logs in from a country they did not "
              "use in the past year. Critical for administrators, high for "
              "others. Two known countries within two hours is medium. Needs "
-             "a MaxMind GeoLite2 Country database (server option "
-             "geoip_country_db).")
+             "a country database.")
     geoip_missing = fields.Boolean(compute="_compute_geoip_missing")
     check_leaked_passwords = fields.Boolean(
         string="Leaked Administrator Passwords",
@@ -365,7 +369,8 @@ class WafConfig(models.Model):
     @api.depends()
     def _compute_geoip_missing(self):
         from ..core import middleware  # deferred: models <-> core cycle
-        self.geoip_missing = middleware._geo_reader() is None
+        self.geoip_missing = middleware._geo_reader(
+            self.env.cr.dbname) is None
 
     @api.depends()
     def _compute_counts(self):
@@ -452,7 +457,7 @@ class WafConfig(models.Model):
                        for cat, cnt in self.env.cr.fetchall()]
 
         # attack origins for the dashboard world map; non-empty only when
-        # a MaxMind GeoLite2-Country database powers IP geolocation. No LIMIT:
+        # a country database powers IP geolocation. No LIMIT:
         # every distinct origin must be in the payload, and hits without
         # attribution aggregate under '?'
         self.env.cr.execute(
@@ -462,11 +467,7 @@ class WafConfig(models.Model):
             "GROUP BY code ORDER BY COUNT(*) DESC", (since,))
         by_country = [{"code": code, "total": total, "blocked": blocked}
                       for code, total, blocked in self.env.cr.fetchall()]
-        try:
-            from odoo.http import root
-            country_ready = root.geoip_country_db is not None
-        except Exception:
-            country_ready = False
+        country_ready = not cfg.geoip_missing
 
         recent = [{
             "date": fields.Datetime.to_string(h["create_date"]),
@@ -505,6 +506,8 @@ class WafConfig(models.Model):
             "by_category": by_category,
             "by_country": by_country,
             "country_ready": country_ready,
+            "country_source": cfg.country_source,
+            "setup_done": cfg.setup_done,
             "last_scan": {
                 "id": scan.id,
                 "grade": scan.grade or "?",
@@ -536,6 +539,24 @@ class WafConfig(models.Model):
             environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
             environ.get("HTTP_X_FORWARDED_FOR"),
             iputil.parse_cidrs(self.get_singleton().trusted_proxies))
+
+    def _may_be_proxy(self, ip):
+        """Whether this address of the current visitor could be that of a
+        proxy missing from Trusted Proxies. Allowing that one would switch the
+        firewall off for everybody."""
+        try:
+            if not ipaddress.ip_address(ip or "").is_global:
+                return True
+        except ValueError:
+            return True
+        try:
+            from odoo.http import request
+            environ = request.httprequest.environ
+        except Exception:
+            return False
+        return environ.get("REMOTE_ADDR") == ip and bool(
+            environ.get("HTTP_X_FORWARDED_FOR")
+            or environ.get("HTTP_X_REAL_IP"))
 
     def _notify_admins(self, subject, body, chat="", severity="high"):
         """Queue an alert by e-mail and to every alert channel.
@@ -605,6 +626,9 @@ class WafConfig(models.Model):
 
     def action_go_live(self):
         return self._open_wizard("waf.go.live", _("Go Live"))
+
+    def action_setup(self):
+        return self._open_wizard("waf.setup", _("Set Up OW Shield"))
 
     def action_suggest_allow(self):
         return self._open_wizard("waf.allow.suggest", _("Suggest Allow List"))
@@ -751,7 +775,25 @@ class WafConfig(models.Model):
             expired.write({"active": False})
         self.env["waf.event"]._prune(cfg.retention_days or 30)
         self.env["waf.login.country"].sudo()._prune()
+        cfg._remind_go_live()
         return {"hits": removed, "expired_entries": count}
+
+    def _remind_go_live(self):
+        """The message that was asked for in the setup, sent once."""
+        self.ensure_one()
+        if not self.go_live_reminder \
+                or self.go_live_reminder > fields.Date.today():
+            return
+        self.go_live_reminder = False
+        if self.mode != "learning":
+            return
+        text = ("The firewall has been learning and blocks nothing yet. Open "
+                "OW Shield > Configuration > Settings and choose Go Live to "
+                "see what it would block. %s"
+                % self.env["waf.event"]._instance_line())
+        self._notify_admins(
+            subject="OW Shield: ready to go live?",
+            body=Markup("<p>%s</p>") % text, chat=text, severity="medium")
 
     @api.model
     def _cron_session_timeout(self):

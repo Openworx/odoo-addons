@@ -9,3 +9,5 @@ from . import test_blocklist
 from . import test_login_watch
 from . import test_probe
 from . import test_go_live
+from . import test_country_db
+from . import test_setup

@@ -46,6 +46,17 @@
                             <field name="create_date"/>
                             <field name="ip"/>
                             <field name="country"/>
+                            <field name="country_source" invisible="1"/>
+                            <div class="text-muted small" colspan="2"
+                                 invisible="not country or country_source not in ('dbip', 'maxmind')">
+                                <a href="https://db-ip.com" target="_blank"
+                                   invisible="country_source != 'dbip'">IP
+                                Geolocation by DB-IP</a>
+                                <span invisible="country_source != 'maxmind'">
+                                    Includes GeoLite Data created by MaxMind,
+                                    available from maxmind.com
+                                </span>
+                            </div>
                             <field name="method"/>
                             <field name="path"/>
                             <field name="query"/>

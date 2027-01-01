@@ -39,7 +39,8 @@ class TestLoginWatch(TransactionCase):
         leaked._next_check.clear()
         self.addCleanup(leaked._next_check.clear)
         self.startPatcher(patch.object(
-            middleware, "_geo_country", lambda ip: COUNTRIES.get(ip)))
+            middleware, "_geo_country",
+            lambda ip, dbname=None: COUNTRIES.get(ip)))
 
     def _login(self, user, ip="8.8.4.1", password=PASSWORD):
         # as the public user, like the login page does
@@ -125,7 +126,7 @@ class TestLoginWatch(TransactionCase):
 
     def test_09_warns_without_country_database(self):
         for reader, missing in ((None, True), (object(), False)):
-            with patch.object(middleware, "_geo_reader", lambda: reader):
+            with patch.object(middleware, "_geo_reader", lambda *a: reader):
                 self.cfg.invalidate_recordset(["geoip_missing"])
                 self.assertEqual(self.cfg.geoip_missing, missing)
 

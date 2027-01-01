@@ -19,7 +19,7 @@ import odoo
 from odoo.sql_db import db_connect
 from urllib.parse import parse_qs, unquote_plus
 
-from . import engine, iputil, masterbp, recovery
+from . import countrydb, engine, iputil, masterbp, recovery
 from .normalize import normalize, normalize_headers
 
 _logger = logging.getLogger(__name__)
@@ -507,8 +507,12 @@ def _get_snapshot(dbname):
 _geo = {"resolved": False, "reader": None}
 
 
-def _geo_reader():
-    """The country database, or None when the server has none."""
+def _geo_reader(dbname=None):
+    """The country database: the one this Odoo database downloads, otherwise
+    the one of the server, otherwise None."""
+    own = countrydb.reader(dbname) if dbname else None
+    if own is not None:
+        return own
     if not _geo["resolved"]:
         try:
             from odoo.http import root
@@ -519,12 +523,12 @@ def _geo_reader():
     return _geo["reader"]
 
 
-def _geo_country(ip):
+def _geo_country(ip, dbname=None):
     # Attribution runs whenever a GeoIP database is present, independent
     # of country_mode: enforcing the country lists stays gated in
     # engine.evaluate, but the dashboard world map needs the data even
     # when country blocking is off.
-    reader = _geo_reader()
+    reader = _geo_reader(dbname)
     if reader is None or not ip:
         return None
     try:
@@ -1950,7 +1954,7 @@ def guard(self, environ, start_response, original_call):
             # class of phantom lockouts.
             _credit_mode[dbname] = snap["mode"]
             counters.clear()
-        country = _geo_country(req["ip"])
+        country = _geo_country(req["ip"], dbname)
         if req["method"] == "GET" and req["path"].startswith("/waf/recover/"):
             # recovery links must reach the token check even from a blocked
             # IP; the controller validates the HMAC signature + expiry and
@@ -2178,3 +2182,4 @@ def reset_caches():
     masterbp.reset_cache()
     _geo["resolved"] = False
     _geo["reader"] = None
+    countrydb.forget()

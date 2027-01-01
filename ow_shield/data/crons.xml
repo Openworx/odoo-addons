@@ -49,6 +49,19 @@
         <field name="user_id" ref="base.user_root"/>
     </record>
 
+    <!-- Looks every day, downloads once a month (DB-IP) or once a week
+         (MaxMind), and only when one of them is chosen. -->
+    <record id="ir_cron_waf_country_db" model="ir.cron">
+        <field name="name">OW Shield: keep the country database up to date</field>
+        <field name="model_id" ref="model_waf_config"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_country_db()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
+
     <record id="ir_cron_waf_scan" model="ir.cron">
         <field name="name">OW Shield: weekly security scan</field>
         <field name="model_id" ref="model_waf_scan"/>

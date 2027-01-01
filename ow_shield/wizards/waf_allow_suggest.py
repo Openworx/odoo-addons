@@ -34,13 +34,17 @@ class WafAllowSuggest(models.TransientModel):
         return names
 
     @api.model
+    def _is_public(self, ip):
+        try:
+            return ipaddress.ip_address(ip).is_global
+        except ValueError:
+            return False
+
+    @api.model
     def _would_block(self):
         """(ip, country, rule, count) of what Enforce would refuse, without
         the addresses that have been allowed since."""
-        allowed = [ipaddress.ip_network(entry.network, strict=False)
-                   for entry in self.env["waf.ip.entry"].search([
-                       ("kind", "=", "allow"), "|", ("expires", "=", False),
-                       ("expires", ">", fields.Datetime.now())])]
+        allowed = self.env["waf.ip.entry"]._allowed_networks()
         skip = {}
         rows = []
         for row in self.env["waf.hit"]._read_group(
@@ -77,8 +81,9 @@ class WafAllowSuggest(models.TransientModel):
                 row, rules=", ".join(row["rules"][:3]),
                 employees=", ".join(names[:3]) + (
                     " +%d" % (len(names) - 3) if len(names) > 3 else ""),
-                # the suggestion itself: only who is known to work here
-                selected=bool(names)))
+                # the suggestion itself: only who is known to work here. An
+                # internal address can be a proxy that everybody comes through
+                selected=bool(names) and self._is_public(ip)))
         rows.sort(key=lambda row: (not row["selected"],
                                    -row["request_count"]))
         vals["line_ids"] = [fields.Command.create(row)

@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_waf_setup_form" model="ir.ui.view">
+        <field name="name">waf.setup.form</field>
+        <field name="model">waf.setup</field>
+        <field name="arch" type="xml">
+            <form class="o_waf_setup">
+                <field name="channel_names" invisible="1"/>
+                <field name="my_ip_allowed" invisible="1"/>
+                <field name="my_ip_unsure" invisible="1"/>
+                <field name="server_country_db" invisible="1"/>
+                <field name="mode" invisible="1"/>
+                <header>
+                    <field name="step" widget="statusbar"/>
+                </header>
+
+                <div invisible="step != 'alerts'">
+                    <h3>Who gets the alerts?</h3>
+                    <p class="text-muted">
+                        For example when an address is locked out or somebody
+                        becomes an administrator. Chat services and webhooks
+                        can be added later under Configuration &gt; Alert
+                        Channels.
+                    </p>
+                    <p invisible="not channel_names">
+                        Alerts already go to
+                        <field name="channel_names" class="d-inline fw-bold"
+                               readonly="1" nolabel="1"/>. Enter an address
+                        only to add another one.
+                    </p>
+                    <group>
+                        <field name="email"
+                               placeholder="security@example.com"/>
+                    </group>
+                    <p class="text-muted" invisible="email or channel_names">
+                        Without an address, all administrators get the alerts.
+                    </p>
+                    <button name="action_test_email" type="object"
+                            string="Send Test Message" class="btn-secondary"
+                            invisible="not email"/>
+                </div>
+
+                <div invisible="step != 'address'">
+                    <h3>Do not lock yourself out</h3>
+                    <p class="text-muted">
+                        An allowed address skips every rule. Only do this for
+                        a place you trust, such as your office, and not for
+                        public Wi-Fi.
+                    </p>
+                    <div class="alert alert-success" role="alert"
+                         invisible="not my_ip_allowed">
+                        Your address is already allowed.
+                    </div>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="my_ip">
+                        Your address is unknown. Check Trusted Proxies in the
+                        settings.
+                    </div>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="not my_ip or not my_ip_unsure or my_ip_allowed">
+                        <b>This may be the address of a proxy.</b> Allowing
+                        it would then switch the firewall off for everybody.
+                        If you do not see your own address here, add the proxy
+                        to Trusted Proxies in the settings first. Only allow it
+                        when you work on the same network as the server.
+                    </div>
+                    <group>
+                        <field name="my_ip" invisible="not my_ip"/>
+                        <field name="my_country" invisible="not my_country"/>
+                        <field name="allow_ip" widget="boolean_toggle"
+                               invisible="not my_ip or my_ip_allowed"/>
+                        <field name="allow_days"
+                               invisible="not my_ip or my_ip_allowed or not allow_ip"/>
+                    </group>
+                </div>
+
+                <div invisible="step != 'blocklists'">
+                    <h3>Recognise known attackers</h3>
+                    <p class="text-muted">
+                        These public lists start as <b>Log only</b>: you see
+                        who is on them, and nobody is blocked. One or two are
+                        enough.
+                    </p>
+                    <group>
+                        <field name="use_spamhaus" widget="boolean_toggle"/>
+                        <div colspan="2" class="text-muted mb-2">
+                            Networks run by criminals. Free for any use.
+                        </div>
+                        <field name="use_firehol" widget="boolean_toggle"/>
+                        <div colspan="2" class="text-muted mb-2">
+                            A combination that already holds Spamhaus DROP.
+                        </div>
+                        <field name="use_cins" widget="boolean_toggle"/>
+                        <div colspan="2" class="text-muted mb-2">
+                            Addresses with a bad reputation.
+                        </div>
+                    </group>
+                    <p class="text-muted">
+                        FireHOL and CINS Army do not clearly state their terms
+                        for companies: check them first. Switching a list off
+                        is done under Configuration &gt; Public Blocklists.
+                    </p>
+                </div>
+
+                <div invisible="step != 'logins'">
+                    <h3>Watch the logins</h3>
+                    <group>
+                        <field name="check_leaked_passwords"
+                               widget="boolean_toggle"/>
+                        <div colspan="2" class="text-muted mb-2">
+                            Asks Have I Been Pwned whether the password of an
+                            administrator is in a public leak. Only the first
+                            5 characters of a hash are sent.
+                        </div>
+                        <field name="watch_logins" widget="boolean_toggle"/>
+                        <div colspan="2" class="text-muted mb-2">
+                            Tells you when somebody logs in from a country
+                            that is new for them.
+                        </div>
+                        <field name="country_source"/>
+                        <field name="maxmind_account"
+                               invisible="country_source != 'maxmind'"/>
+                        <field name="maxmind_key" password="1"
+                               invisible="country_source != 'maxmind'"/>
+                    </group>
+                    <p class="text-muted" invisible="country_source == 'none'">
+                        The database is a file of about 8 MB in the data
+                        directory of this server, kept up to date. Nothing
+                        about your visitors is sent.
+                        <span invisible="country_source != 'dbip'">
+                            <a href="https://db-ip.com" target="_blank">IP
+                            Geolocation by DB-IP</a>, licence CC BY 4.0.
+                        </span>
+                        <span invisible="country_source != 'maxmind'">
+                            Create a free account and license key at
+                            <a href="https://www.maxmind.com/en/geolite2/signup"
+                               target="_blank">maxmind.com</a>.
+                        </span>
+                    </p>
+                    <p class="text-muted"
+                       invisible="country_source != 'none' or not server_country_db">
+                        This server already has a country database.
+                    </p>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="country_source != 'none' or server_country_db or not watch_logins">
+                        Without a country database, logins from a new country
+                        are not noticed.
+                    </div>
+                </div>
+
+                <div invisible="step != 'start'">
+                    <h3>Ready to start</h3>
+                    <p invisible="mode == 'enforce'">
+                        The firewall starts in <b>Learning</b>: it logs what
+                        it would block, and blocks nothing. After a week you
+                        look at the result and go live.
+                    </p>
+                    <p invisible="mode != 'enforce'">
+                        The firewall is already live and stays that way.
+                    </p>
+                    <group invisible="mode == 'enforce'">
+                        <field name="remind" widget="boolean_toggle"/>
+                    </group>
+                    <p class="text-muted"
+                       invisible="mode == 'enforce' or not remind">
+                        After 7 days a message goes to everybody who gets the
+                        alerts.
+                    </p>
+                </div>
+
+                <footer>
+                    <button name="action_next" type="object" string="Next"
+                            class="btn-primary" invisible="step == 'start'"/>
+                    <button name="action_finish" type="object"
+                            string="Finish" class="btn-primary"
+                            invisible="step != 'start'"/>
+                    <button name="action_back" type="object" string="Back"
+                            class="btn-secondary"
+                            invisible="step == 'alerts'"/>
+                    <button special="cancel" string="Cancel"
+                            class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_waf_setup" model="ir.actions.act_window">
+        <field name="name">Set Up OW Shield</field>
+        <field name="res_model">waf.setup</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

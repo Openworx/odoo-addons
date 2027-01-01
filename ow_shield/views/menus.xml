@@ -28,6 +28,8 @@
 
     <menuitem id="menu_waf_config_root" parent="menu_waf_root" sequence="90"
               name="Configuration"/>
+    <menuitem id="menu_waf_setup" parent="menu_waf_config_root" sequence="5"
+              name="Setup" action="action_waf_setup"/>
     <menuitem id="menu_waf_config" parent="menu_waf_config_root" sequence="10"
               name="Settings" action="action_waf_config"/>
     <menuitem id="menu_waf_public_blocklist" parent="menu_waf_config_root"

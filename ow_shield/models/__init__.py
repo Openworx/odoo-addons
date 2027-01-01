@@ -1,4 +1,5 @@
 from . import waf_config
+from . import waf_country_db
 from . import waf_alert_channel
 from . import waf_event
 from . import waf_rule
