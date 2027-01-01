@@ -106,6 +106,14 @@ export class WafDashboard extends Component {
         this.loadData();
     }
 
+    get modeInfo() {
+        return {
+            off: { label: _t("Firewall off"), icon: "fa-power-off", color: "text-bg-secondary" },
+            learning: { label: _t("Learning mode"), icon: "fa-graduation-cap", color: "text-bg-warning" },
+            enforce: { label: _t("Enforce mode"), icon: "fa-lock", color: "text-bg-success" },
+        }[this.state.data.mode];
+    }
+
     async setMode(mode) {
         const id = this.state.data.config_id;
         try {
@@ -119,6 +127,13 @@ export class WafDashboard extends Component {
             this.notification.add(error.message || _t("Could not change mode."),
                 { type: "danger" });
         }
+    }
+
+    /** Show what would be blocked first; the window switches the mode. */
+    async goLive() {
+        const action = await this.orm.call(
+            "waf.config", "action_go_live", [this.state.data.config_id]);
+        this.action.doAction(action, { onClose: () => this.loadData() });
     }
 
     async runScan() {

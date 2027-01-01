@@ -466,13 +466,16 @@ class TestAlertChannels(ChangeAlertCommon):
 
     def test_08_email_addresses_are_checked(self):
         Channel = self.env["waf.alert.channel"]
-        for email in (False, "", "nobody", "a@"):
+        for email in (False, "", "nobody", "a@",
+                      "a@example.com, b@example,com", "a@example.com; b@"):
             with self.subTest(email=email), \
                     self.assertRaises(ValidationError):
                 Channel.create({"name": "x", "email": email})
         with self.assertRaises(ValidationError):
             Channel.create({"name": "x", "kind": "slack"})
-        Channel.create({"name": "x", "email": "a@example.com, b@example.com"})
+        for email in ("a@example.com, b@example.com",
+                      "Anna <a@example.com>; b@example.com,"):
+            Channel.create({"name": "x", "email": email})
 
     def test_09_one_mail_per_email_channel(self):
         self.env["waf.alert.channel"].create([

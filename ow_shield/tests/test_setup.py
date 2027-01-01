@@ -96,7 +96,7 @@ class TestSetup(TransactionCase):
 
     def test_03_mistakes_are_reported_in_their_step(self):
         form = self._start()
-        form.email = "no address"
+        form.email = "a@example.com, no address"
         wizard = form.save()
         with self.assertRaises(UserError):
             wizard.action_next()
@@ -104,7 +104,10 @@ class TestSetup(TransactionCase):
                       "country_source": "maxmind"})
         with self.assertRaises(UserError):
             wizard.action_next()
-        wizard.write({"maxmind_account": "12", "maxmind_key": "k"})
+        wizard.write({"maxmind_account": "12", "maxmind_key": "k\u2026"})
+        with self.assertRaises(UserError):
+            wizard.action_next()
+        wizard.maxmind_key = "k"
         wizard.action_next()
         wizard.action_back()
         self.assertEqual(wizard.step, "logins")

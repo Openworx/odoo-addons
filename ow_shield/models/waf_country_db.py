@@ -35,19 +35,29 @@ class WafConfig(models.Model):
     country_db_path = fields.Char(
         string="File", compute="_compute_country_db_path")
     country_db_update = fields.Datetime(readonly=True)
+    # DB-IP: the month of the file, which can be the one before the month in
+    # which it was downloaded
+    country_db_month = fields.Char(readonly=True)
     country_db_failing_since = fields.Datetime(readonly=True)
+    country_db_alerted = fields.Boolean(readonly=True)
     country_db_error = fields.Char(string="Last Download Error", readonly=True)
     own_country_warning = fields.Char(compute="_compute_own_country_warning")
 
     @api.constrains("country_source", "maxmind_account", "maxmind_key")
     def _check_maxmind(self):
         for rec in self:
-            if rec.country_source == "maxmind" and not (
-                    (rec.maxmind_account or "").strip().isdigit()
-                    and (rec.maxmind_key or "").strip()):
+            if rec.country_source == "maxmind" and not rec._is_maxmind_login(
+                    rec.maxmind_account, rec.maxmind_key):
                 raise ValidationError(_(
                     "MaxMind needs your account ID (a number) and a license "
                     "key. Both are free at maxmind.com."))
+
+    @api.model
+    def _is_maxmind_login(self, account, key):
+        """ASCII only: the web library cannot send anything else."""
+        account, key = (account or "").strip(), (key or "").strip()
+        return account.isascii() and account.isdigit() \
+            and key.isascii() and bool(key)
 
     @api.depends("country_source", "country_db_update")
     def _compute_country_db_path(self):
@@ -92,8 +102,9 @@ class WafConfig(models.Model):
         result = super().write(vals)
         if moved:
             super(WafConfig, moved).write(dict.fromkeys((
-                "country_db_info", "country_db_update",
-                "country_db_failing_since", "country_db_error"), False))
+                "country_db_info", "country_db_update", "country_db_month",
+                "country_db_failing_since", "country_db_alerted",
+                "country_db_error"), False))
             if "none" in moved.mapped("country_source"):
                 dbname = self.env.cr.dbname
                 self.env.cr.postcommit.add(lambda: countrydb.remove(dbname))
@@ -127,7 +138,7 @@ class WafConfig(models.Model):
                 or not countrydb.exists(self.env.cr.dbname):
             return True
         if self.country_source == "dbip":       # a new file every month
-            return (updated.year, updated.month) != (now.year, now.month)
+            return self.country_db_month != now.strftime("%Y-%m")
         return updated <= now - MAXMIND_EVERY
 
     def action_country_db_fetch(self):
@@ -160,7 +171,7 @@ class WafConfig(models.Model):
         now = fields.Datetime.now()
         # download first, write after: the row stays unlocked meanwhile
         try:
-            content = self._download_country_db(now)
+            content, month = self._download_country_db(now)
             if content is None:
                 return
             name, built = countrydb.save(self.env.cr.dbname, content)
@@ -171,26 +182,31 @@ class WafConfig(models.Model):
             "country_db_info": "%s, %s" % (
                 name, datetime.fromtimestamp(built, timezone.utc).date()),
             "country_db_update": now,
+            "country_db_month": month,
             "country_db_failing_since": False,
+            "country_db_alerted": False,
             "country_db_error": False,
         })
 
     def _download_country_db(self, now):
-        """The new file, None when it is fine not to have one yet."""
+        """The new file and its month (DB-IP); no file when it is fine not to
+        have one yet."""
         if self.country_source == "maxmind":
             return countrydb.download_maxmind(
                 (self.maxmind_account or "").strip(),
-                (self.maxmind_key or "").strip())
+                (self.maxmind_key or "").strip()), False
         try:
-            return countrydb.download_dbip(now.year, now.month)
+            return (countrydb.download_dbip(now.year, now.month),
+                    now.strftime("%Y-%m"))
         except countrydb.NotPublished:
             if self.country_db_update \
                     and countrydb.exists(self.env.cr.dbname):
                 if now.day > PUBLISH_DAYS:
                     raise
-                return None
+                return None, False
             last_month = now.replace(day=1) - timedelta(days=1)
-            return countrydb.download_dbip(last_month.year, last_month.month)
+            return (countrydb.download_dbip(last_month.year, last_month.month),
+                    last_month.strftime("%Y-%m"))
 
     def _country_db_failed(self, message, now):
         since = self.country_db_failing_since
@@ -198,11 +214,12 @@ class WafConfig(models.Model):
                     "country_db_error": message})
         _logger.warning("OW Shield: country database not refreshed: %s",
                         message)
-        # once per outage: the scheduled action runs every day
+        # once per outage, however often it is tried
         if since and since + ALERT_AFTER <= now \
-                < since + ALERT_AFTER + timedelta(days=1):
+                and not self.country_db_alerted:
+            self.country_db_alerted = True
             text = ("The country database has not been refreshed for %d days. "
-                    "Reason: %s" % (ALERT_AFTER.days, message))
+                    "Reason: %s" % ((now - since).days, message))
             self._notify_admins(
                 subject="OW Shield: country database not refreshed",
                 body=Markup("<p>%s</p>") % text, chat=text, severity="medium")

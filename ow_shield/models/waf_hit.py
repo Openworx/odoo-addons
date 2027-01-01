@@ -10,7 +10,7 @@ class WafHit(models.Model):
     _order = "id desc"
 
     ref = fields.Char(index=True, readonly=True)
-    ip = fields.Char(index=True, readonly=True)
+    ip = fields.Char(string="IP", index=True, readonly=True)
     country = fields.Char(readonly=True)
     country_source = fields.Char(compute="_compute_country_source")
     method = fields.Char(readonly=True)
@@ -21,7 +21,7 @@ class WafHit(models.Model):
                               ondelete="set null")
     rule_name = fields.Char(readonly=True)
     category = fields.Char(readonly=True)
-    severity = fields.Integer(readonly=True)
+    severity = fields.Integer(readonly=True, aggregator=None)
     kind = fields.Selection(
         [("ip", "IP entry"), ("blocklist", "Blocklist"),
          ("country", "Country"), ("rule", "Rule"),

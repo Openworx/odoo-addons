@@ -69,5 +69,9 @@
         <field name="name">Findings</field>
         <field name="res_model">waf.finding</field>
         <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No findings</p>
+            <p>What a security scan finds is listed here, with the advice.</p>
+        </field>
     </record>
 </odoo>

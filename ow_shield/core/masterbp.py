@@ -154,9 +154,7 @@ def _ctx(environ):
     if not snap or not master.get("enabled"):
         environ["_owshield_master_ctx"] = {}
         return None
-    ip = iputil.resolve_client_ip(
-        environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
-        environ.get("HTTP_X_FORWARDED_FOR"), snap["trusted_networks"])
+    ip = iputil.client_ip(environ, snap["trusted_networks"])
     if not ip:
         environ["_owshield_master_ctx"] = {}
         return None

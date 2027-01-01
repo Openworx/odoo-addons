@@ -78,6 +78,43 @@ class TestGoLive(TransactionCase):
         form = self._wizard("waf.go.live")
         self.assertEqual((form.request_count, form.employee_ip_count), (9, 0))
 
+    def test_06_only_what_still_blocks(self):
+        """Tuning in learning mode shows in the numbers at once."""
+        self.env["waf.hit"].search([]).unlink()
+        rules = self.env["waf.rule"].create([{
+            "name": name, "code": name, "category": "test",
+            "pattern": "waf-none", "action": "block",
+        } for name in ("waf-t-keep", "waf-t-log", "waf-t-off")])
+        for rule in rules:
+            self._hits("8.8.4.1", 1, rule_id=rule.id, rule_name=rule.name)
+        policies = self.env["waf.endpoint.policy"].create([{
+            "code": name, "name": name, "route_re": "^/waf-none$",
+            "action": "block"} for name in ("waf-p", "waf-p long")])
+        self._hits("8.8.4.1", 1, kind="endpoint", rule_name="waf-p (4 in 5 min)")
+        self._hits("8.8.4.1", 1, kind="endpoint", rule_name="waf-p long")
+        blocklist = self.env["waf.blocklist"].create({
+            "name": "waf-l", "url": "https://example.com/l",
+            "action": "block"})
+        self._hits("8.8.4.1", 1, kind="blocklist", rule_name="listed in waf-l")
+        self.cfg.write({"country_mode": "deny", "probe_action": "block",
+                        "country_ids": [(6, 0, self.env.ref("base.nl").ids)]})
+        self._hits("8.8.4.1", 1, kind="country", rule_name="country NL denied")
+        self._hits("8.8.4.1", 1, kind="behaviour", rule_name="too many requests")
+
+        def names():
+            return sorted(row[2] for row in
+                          self.env["waf.allow.suggest"]._would_block())
+        self.assertEqual(len(names()), 8)
+        rules[1].action = "log"
+        rules[2].active = False
+        policies[1].action = "log"
+        blocklist.action = "log"
+        self.cfg.write({"country_mode": "allow", "probe_action": "log"})
+        self.assertEqual(names(), ["waf-p (4 in 5 min)", "waf-t-keep"])
+        policies[0].active = False
+        rules[0].action = "auto"
+        self.assertEqual(names(), ["waf-t-keep"])
+
     def test_05_internal_address_is_not_selected(self):
         self.env["res.device.log"].search(
             [("ip_address", "=", "8.8.4.2")]).ip_address = "172.18.0.1"

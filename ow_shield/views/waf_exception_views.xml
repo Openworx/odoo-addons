@@ -81,5 +81,9 @@
         <field name="name">Targeted Exceptions</field>
         <field name="res_model">waf.exception</field>
         <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No exceptions yet</p>
+            <p>An exception lets one rule or policy only log for a certain page, when it stops normal use there.</p>
+        </field>
     </record>
 </odoo>

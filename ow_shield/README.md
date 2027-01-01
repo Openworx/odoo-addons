@@ -24,8 +24,7 @@ Configuration > Settings**:
 ## Country database
 
 The world map, **Country Mode** and **Logins From a New Country** need to know
-in which country an address is. Choose the source under **Settings > Traffic &
-trust > Country Database**:
+in which country an address is. Choose the source under **Settings > Countries**:
 
 | Choice | Account | Updated |
 |---|---|---|
@@ -118,7 +117,7 @@ CrowdSec documentation and has not been tried with a real account.
 
 ## Scanners and floods
 
-**OW Shield > Configuration > Settings > Scanners and floods** watches for an
+**OW Shield > Configuration > Settings > Automatic Blocks** watches for an
 address that triggers no rule but behaves like a scanner:
 
 | Setting | Default | Meaning |
@@ -147,7 +146,7 @@ each worker process.
 
 ## Logins
 
-Under **Watch critical changes** in the same settings. Alerts go to **Logs >
+Under **Alerts** in the same settings. Alerts go to **Logs >
 Security Events**, and by e-mail and chat from the severity you chose.
 
 - **Logins From a New Country** (on): a user with backend access logs in from

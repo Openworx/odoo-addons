@@ -535,10 +535,8 @@ class WafConfig(models.Model):
             environ = request.httprequest.environ
         except Exception:
             return ip
-        return iputil.resolve_client_ip(
-            environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
-            environ.get("HTTP_X_FORWARDED_FOR"),
-            iputil.parse_cidrs(self.get_singleton().trusted_proxies))
+        return iputil.client_ip(
+            environ, iputil.parse_cidrs(self.get_singleton().trusted_proxies))
 
     def _may_be_proxy(self, ip):
         """Whether this address of the current visitor could be that of a
@@ -554,7 +552,9 @@ class WafConfig(models.Model):
             environ = request.httprequest.environ
         except Exception:
             return False
-        return environ.get("REMOTE_ADDR") == ip and bool(
+        # a known proxy passes on the visitor, whose address then differs
+        # from that of the connection
+        return iputil.socket_peer(environ) == ip and bool(
             environ.get("HTTP_X_FORWARDED_FOR")
             or environ.get("HTTP_X_REAL_IP"))
 

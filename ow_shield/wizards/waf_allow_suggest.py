@@ -41,16 +41,58 @@ class WafAllowSuggest(models.TransientModel):
             return False
 
     @api.model
+    def _still_blocks(self):
+        """Function that tells whether what caused a hit is still set to
+        block. The traffic log only knows how it was at the time, and tuning
+        the rules is what learning mode is for.
+
+        Policies and lists are recognised by their name, the only thing a hit
+        holds of them. What is not recognised counts.
+        """
+        cfg = self.env["waf.config"].get_singleton()
+        listed = set(cfg.country_ids.mapped("code"))
+        policies = sorted(
+            self.env["waf.endpoint.policy"].with_context(active_test=False)
+            .search([]), key=lambda policy: -len(policy.name))
+        lists = {"listed in %s" % blocklist.name: blocklist.action == "block"
+                 for blocklist in self.env["waf.blocklist"].search([])}
+
+        def check(kind, rule, name, country):
+            name = name or ""
+            if kind == "rule" and rule:
+                return rule.active and rule.action in ("block", "auto")
+            if kind == "endpoint":
+                # the name can be followed by what was counted; the longest
+                # one that fits is the right one
+                for policy in policies:
+                    if name.startswith(policy.name):
+                        return policy.active and policy.action == "block"
+            if kind == "blocklist":
+                return lists.get(name, True)
+            if kind == "country":
+                return cfg.country_mode != "off" and (
+                    (country in listed) == (cfg.country_mode == "deny"))
+            if kind == "behaviour":
+                return cfg.probe_action == "block"
+            return True
+        return check
+
+    @api.model
     def _would_block(self):
         """(ip, country, rule, count) of what Enforce would refuse, without
-        the addresses that have been allowed since."""
+        the addresses that have been allowed since and the rules that have
+        been set to log only or switched off."""
         allowed = self.env["waf.ip.entry"]._allowed_networks()
+        still_blocks = self._still_blocks()
         skip = {}
         rows = []
-        for row in self.env["waf.hit"]._read_group(
-                WOULD_BLOCK, ["ip", "country", "rule_name"], ["__count"],
-                order="__count desc"):
-            ip = row[0]
+        for ip, country, name, kind, rule, count in self.env[
+                "waf.hit"]._read_group(
+                    WOULD_BLOCK,
+                    ["ip", "country", "rule_name", "kind", "rule_id"],
+                    ["__count"], order="__count desc"):
+            if not still_blocks(kind, rule, name, country):
+                continue
             if ip not in skip:
                 try:
                     address = ipaddress.ip_address(ip or "")
@@ -58,7 +100,7 @@ class WafAllowSuggest(models.TransientModel):
                 except ValueError:
                     skip[ip] = False
             if not skip[ip]:
-                rows.append(row)
+                rows.append((ip, country, name, count))
         return rows
 
     @api.model

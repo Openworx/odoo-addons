@@ -32,6 +32,7 @@ class WafException(models.Model):
     policy_code = fields.Char(related="policy_id.code", store=True,
                               index=True, string="Policy code")
     route_re = fields.Char(
+        string="URL Pattern",
         help="Optional: restrict the exception to paths matching this "
              "regular expression (e.g. ^/web/export/). Empty = any route.")
     methods = fields.Char(

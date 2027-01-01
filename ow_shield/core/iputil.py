@@ -77,3 +77,36 @@ def resolve_client_ip(remote_addr, x_real_ip, x_forwarded_for, trusted_networks)
     if xri is not None:
         return str(xri)
     return str(remote)
+
+
+def socket_peer(environ):
+    """Address of the machine on the other end of the connection.
+
+    With proxy_mode on, Odoo's ProxyFix overwrites REMOTE_ADDR with the last
+    X-Forwarded-For entry, which anybody who reaches the Odoo port directly
+    can choose. It keeps the original under a key no header can set.
+    """
+    original = environ.get("werkzeug.proxy_fix.orig") or {}
+    return original.get("REMOTE_ADDR") or environ.get("REMOTE_ADDR")
+
+
+def client_ip(environ, trusted_networks):
+    """The visitor of this request, the same before and after ProxyFix."""
+    return resolve_client_ip(
+        socket_peer(environ), environ.get("HTTP_X_REAL_IP"),
+        environ.get("HTTP_X_FORWARDED_FOR"), trusted_networks)
+
+
+def user_ip(environ, trusted_networks):
+    """Like client_ip, for what is stored or counted about one user.
+
+    An internal proxy missing from the trusted ones would otherwise stand for
+    every user: a few wrong passwords would lock out all of them. Nobody on
+    the internet has an internal address, so what Odoo made of the headers
+    can be used there.
+    """
+    peer = parse_ip(socket_peer(environ))
+    if peer is not None and peer.is_private \
+            and not in_any(peer, trusted_networks):
+        return environ.get("REMOTE_ADDR")
+    return client_ip(environ, trusted_networks)

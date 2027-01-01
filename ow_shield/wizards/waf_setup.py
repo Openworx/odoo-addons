@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
-from odoo.tools import email_normalize_all
 
 from ..models.waf_alert_channel import DeliveryError
 
@@ -120,11 +119,13 @@ class WafSetup(models.TransientModel):
     def _check_step(self):
         """Say what is wrong in the step itself, not at the end."""
         if self.step == "alerts" and self.email \
-                and not email_normalize_all(self.email):
-            raise UserError(_("Enter a valid e-mail address."))
+                and not self.env["waf.alert.channel"]._are_emails(self.email):
+            raise UserError(_(
+                "Enter a valid e-mail address, or several separated by "
+                "commas."))
         if self.step == "logins" and self.country_source == "maxmind" \
-                and not ((self.maxmind_account or "").strip().isdigit()
-                         and (self.maxmind_key or "").strip()):
+                and not self.env["waf.config"]._is_maxmind_login(
+                    self.maxmind_account, self.maxmind_key):
             raise UserError(_(
                 "Enter your MaxMind account ID (a number) and license key, "
                 "or choose DB-IP, which needs no account."))

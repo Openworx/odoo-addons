@@ -35,7 +35,7 @@ Firewall
       yourself out.
     * Brute-force protection on top of the core login cooldown: per-IP
       failure counters shared across workers, with automatic IP lockout
-      and recovery email; a successful login clears the counter.
+      and recovery email; the login of an employee clears the counter.
     * Scanners and floods: an address that asks for too many missing pages
       or sends too many requests is logged (default) or blocked for a while.
       Counted across all worker processes; logged-in employees and allowed

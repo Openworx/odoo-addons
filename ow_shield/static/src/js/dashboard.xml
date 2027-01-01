@@ -16,14 +16,17 @@
                         <h4 class="mb-0 me-auto">
                             <i class="fa fa-shield me-2 text-primary"/>OW Shield
                         </h4>
-                        <span t-attf-class="badge fs-6 {{ state.data.mode === 'enforce' ? 'text-bg-danger' : 'text-bg-warning' }}">
-                            <i t-attf-class="fa {{ state.data.mode === 'enforce' ? 'fa-lock' : 'fa-graduation-cap' }} me-1"/>
-                            <t t-esc="state.data.mode === 'enforce' ? 'Enforce' : 'Learning'"/> mode
+                        <span t-attf-class="badge fs-6 {{ modeInfo.color }}">
+                            <i t-attf-class="fa {{ modeInfo.icon }} me-1"/>
+                            <t t-esc="modeInfo.label"/>
                         </span>
                         <button t-if="state.data.mode === 'learning'" class="btn btn-danger btn-sm"
-                                t-on-click="() => this.setMode('enforce')">Enforce now</button>
+                                t-on-click="goLive">Go Live</button>
                         <button t-else="" class="btn btn-warning btn-sm"
-                                t-on-click="() => this.setMode('learning')">Back to Learning</button>
+                                t-on-click="() => this.setMode('learning')">
+                            <t t-if="state.data.mode === 'off'">Start Learning</t>
+                            <t t-else="">Back to Learning</t>
+                        </button>
                         <button class="btn btn-primary btn-sm" t-on-click="runScan"
                                 t-att-disabled="state.scanning">
                             <i class="fa fa-stethoscope me-1"/>
@@ -207,10 +210,10 @@
                                     <div t-if="!mapHasData"
                                          class="o_waf-chart-empty text-muted">
                                         <t t-if="!state.data.country_ready">
-                                            <i class="fa fa-map-o me-2"/>
-                                            Country detection needs a country database:
-                                            choose one in the settings. Traffic is still
-                                            inspected and blocked without it.
+                                            <div>
+                                                <i class="fa fa-map-o me-2"/>The map needs a country database:
+                                                choose one in the settings, under Countries.
+                                            </div>
                                         </t>
                                         <t t-else="">
                                             No geolocated events in this period.

@@ -12,7 +12,8 @@
                 <field name="pattern" optional="show"/>
                 <field name="action"/>
                 <field name="severity"/>
-                <field name="no_session" optional="show"/>
+                <field name="no_session" string="Visitors Only"
+                       optional="show"/>
                 <field name="source" optional="show"/>
             </list>
         </field>

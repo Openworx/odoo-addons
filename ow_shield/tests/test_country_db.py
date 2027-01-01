@@ -130,10 +130,24 @@ class TestCountryDb(TransactionCase):
         urls = self._cron(_answer(status=404), _answer(_gz(GOOD)))
         self.assertIn("2027-01.mmdb", urls[1])
         self.assertEqual(self._file(), GOOD)
+        self.assertEqual(self._cron(_answer(status=404)), [
+            "https://download.db-ip.com/free/"
+            "dbip-country-lite-2027-02.mmdb.gz"], "still looks for this month")
+        self.assertFalse(self.cfg.country_db_error)
+        with freeze_time("2027-02-03"):
+            self._cron(_answer(_gz(b"february")))
+            self.assertEqual(self._file(), b"february")
+            self.assertEqual(self._cron(), [])
 
     def test_03_maxmind(self):
         with self.assertRaises(ValidationError):
             self.cfg.country_source = "maxmind"
+        for login in (("123", "abc\u2026"), ("\u0661\u0662", "abc")):
+            # the web library cannot send these
+            with self.assertRaises(ValidationError):
+                self.cfg.write({
+                    "country_source": "maxmind",
+                    "maxmind_account": login[0], "maxmind_key": login[1]})
         self.cfg.write({"country_source": "maxmind",
                         "maxmind_account": "123", "maxmind_key": "s3cr3t"})
         packed = _tar("GeoLite2-Country_20270101/GeoLite2-Country.mmdb", GOOD)
@@ -183,7 +197,20 @@ class TestCountryDb(TransactionCase):
             for day in range(1, 20):
                 with freeze_time("2027-01-%02d 03:00:00" % day):
                     self._cron(_answer(status=500))
-        self.assertEqual(notify.call_count, 1)
+            self.assertEqual(notify.call_count, 1)
+            with freeze_time("2027-01-20"):
+                self._cron(_answer(_gz(GOOD)))
+            # a next outage; the server is off on day 7
+            for day in ("02-09", "02-18"):
+                with freeze_time("2027-%s 09:00:00" % day):
+                    self._cron(_answer(status=500))
+            self.assertEqual(notify.call_count, 2, "late, but not skipped")
+            with freeze_time("2027-02-18 10:00:00"), \
+                    patch.object(requests, "get",
+                                 side_effect=[_answer(status=500)] * 2):
+                self.cfg.action_country_db_fetch()
+                self.cfg.action_country_db_fetch()
+            self.assertEqual(notify.call_count, 2, "the button repeats nothing")
 
     def test_06_workers_see_the_file(self):
         reader = MagicMock()

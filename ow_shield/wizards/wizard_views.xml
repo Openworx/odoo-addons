@@ -21,7 +21,10 @@
                     <b>Your own people would be blocked too.</b> Look at the
                     suggested addresses first.
                 </div>
-                <group>
+                <p invisible="request_count">
+                    Nothing in the traffic log would have been blocked.
+                </p>
+                <group invisible="not request_count">
                     <field name="days" invisible="few_days"/>
                     <field name="request_count"/>
                     <field name="ip_count"/>
