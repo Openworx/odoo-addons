@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_move_form" model="ir.ui.view">
+        <field name="name">account.move.form.inherit.ow_invoice_ocr</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='button_draft']" position="before">
+                <button name="action_ow_ocr_digitize" type="object"
+                        string="Digitize Document" class="oe_highlight"
+                        groups="account.group_account_invoice"
+                        invisible="not ow_ocr_can_digitize or ow_ocr_state == 'failed'"/>
+                <button name="action_ow_ocr_digitize" type="object"
+                        string="Digitize Again" class="oe_highlight"
+                        groups="account.group_account_invoice"
+                        invisible="not ow_ocr_can_digitize or ow_ocr_state != 'failed'"/>
+            </xpath>
+            <xpath expr="//div[@id='alerts']" position="before">
+                <field name="ow_ocr_can_digitize" invisible="1"/>
+                <field name="ow_ocr_state" invisible="1"/>
+                <div class="alert alert-info d-flex align-items-center gap-2 mb-0" role="status"
+                     invisible="state != 'draft' or ow_ocr_state not in ('queued', 'processing')">
+                    <widget name="ow_ocr_status"/>
+                    <button name="action_ow_ocr_refresh" type="object" string="Refresh"
+                            class="btn-link p-0"/>
+                </div>
+                <div class="alert alert-warning mb-0" role="alert"
+                     invisible="state != 'draft' or ow_ocr_state != 'failed'">
+                    Digitization failed: <field name="ow_ocr_error" nolabel="1" class="d-inline"/>
+                </div>
+                <div class="alert alert-warning mb-0" role="alert"
+                     invisible="state != 'draft' or not ow_ocr_warnings">
+                    <strong>Check before posting:</strong>
+                    <field name="ow_ocr_warnings" nolabel="1" class="mb-0"/>
+                </div>
+            </xpath>
+            <!-- The web client validates required fields before running any button. Without
+                 this exception an empty bill date blocks digitizing, which is what fills in
+                 that date. Posting still requires the date. -->
+            <xpath expr="//field[@name='invoice_date'][@required]" position="attributes">
+                <attribute name="required" separator=" and "
+                           add="not ow_ocr_can_digitize and ow_ocr_state not in ('queued', 'processing')"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_account_invoice_filter" model="ir.ui.view">
+        <field name="name">account.move.search.inherit.ow_invoice_ocr</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_account_invoice_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <separator/>
+                <filter name="ow_ocr_busy" string="Being Digitized"
+                        domain="[('ow_ocr_state', 'in', ('queued', 'processing'))]"/>
+                <filter name="ow_ocr_failed" string="Digitization Failed"
+                        domain="[('ow_ocr_state', '=', 'failed')]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

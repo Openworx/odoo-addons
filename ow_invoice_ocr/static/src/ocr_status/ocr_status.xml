@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="ow_invoice_ocr.OcrStatus">
+        <span t-if="state.result === 'failed'">Digitization failed. Click Refresh to save your changes and see the reason.</span>
+        <span t-elif="state.result">The document has been digitized. Click Refresh to save your changes and see the result.</span>
+        <span t-else="">The document is being digitized. This usually takes a few seconds; the bill refreshes by itself.</span>
+    </t>
+</templates>

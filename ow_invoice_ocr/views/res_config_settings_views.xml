@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.ow_invoice_ocr</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="account.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <!-- The Enterprise option does nothing in Community; this module replaces it. -->
+            <xpath expr="//setting[@id='account_ocr_settings']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//block[@id='account_digitalization']" position="inside">
+                <setting id="ow_ocr_settings" string="Document Digitization" company_dependent="1"
+                         help="Read vendor bills (PDF or image) with AI">
+                    <field name="ow_ocr_mode" widget="radio"/>
+                    <div class="row mt8" invisible="ow_ocr_mode == 'no'">
+                        <label for="ow_ocr_provider_id" class="col-lg-4"/>
+                        <field name="ow_ocr_provider_id"/>
+                    </div>
+                    <div class="text-warning mt8"
+                         invisible="ow_ocr_mode == 'no' or ow_ocr_provider_id">
+                        Choose a provider to start digitizing.
+                    </div>
+                    <div class="mt8">
+                        <button name="%(ow_invoice_ocr.ow_ocr_provider_action)d"
+                                type="action" string="Manage Providers"
+                                icon="oi-arrow-right" class="btn-link"/>
+                    </div>
+                </setting>
+                <setting id="ow_ocr_single_line" string="One Line per Tax Rate" company_dependent="1"
+                         help="Combine the bill lines into one line per tax rate"
+                         invisible="ow_ocr_mode == 'no'">
+                    <field name="ow_ocr_single_line_per_tax"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>

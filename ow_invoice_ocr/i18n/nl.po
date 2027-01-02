@@ -1,0 +1,777 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* ow_invoice_ocr
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 19.0-20261223\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2027-01-02 12:41+0000\n"
+"PO-Revision-Date: 2027-01-02 12:41+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Language: nl_NL\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "%(label)s (tax %(pct)g%%)"
+msgstr "%(label)s (btw %(pct)g%%)"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid ""
+"%(name)s differs: the document says %(ai).2f, Odoo computes %(odoo).2f."
+msgstr ""
+"%(name)s wijkt af: op het document staat %(ai).2f, Odoo berekent %(odoo).2f."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "%s error %s."
+msgstr "%s-fout %s."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "%s returned an empty response."
+msgstr "%s gaf een lege respons terug."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid ""
+"'Test Connection' sends a small sample invoice to the\n"
+"                        provider, which may charge a minimal amount for it."
+msgstr ""
+"'Test verbinding' stuurt een kleine voorbeeldfactuur naar de provider. "
+"Daarvoor kunnen minimale kosten gelden."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_move_form
+msgid "<strong>Check before posting:</strong>"
+msgstr "<strong>Controleer vóór het boeken:</strong>"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid ""
+"A vendor with foreign VAT number %(vat)s charges %(pct)g%% tax. You can "
+"usually not deduct it in your own tax return; choose the tax yourself."
+msgstr ""
+"Leverancier met buitenlands btw-nummer %(vat)s rekent %(pct)g%% btw. Die is "
+"meestal niet aftrekbaar in je eigen aangifte; kies de btw zelf."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_raw
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__ow_ocr_raw
+msgid "AI Extraction (raw JSON)"
+msgstr "AI-extractie (ruwe JSON)"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_company__ow_ocr_provider_id
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_config_settings__ow_ocr_provider_id
+msgid "AI Provider for Bills"
+msgstr "AI-provider voor facturen"
+
+#. module: ow_invoice_ocr
+#: model:ir.model,name:ow_invoice_ocr.model_ow_ocr_provider
+msgid "AI Provider for Invoice Recognition"
+msgstr "AI-provider voor factuurherkenning"
+
+#. module: ow_invoice_ocr
+#: model:ir.actions.act_window,name:ow_invoice_ocr.ow_ocr_provider_action
+#: model:ir.ui.menu,name:ow_invoice_ocr.ow_ocr_provider_menu
+msgid "AI Providers"
+msgstr "AI-providers"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "AI extraction — check before posting"
+msgstr "AI-extractie — controleer vóór boeken"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__api_key
+msgid "API Key"
+msgstr "API-key"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Access denied by the provider."
+msgstr "Toegang geweigerd door de provider."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__active
+msgid "Active"
+msgstr "Actief"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.actions.act_window,help:ow_invoice_ocr.ow_ocr_provider_action
+msgid "Add an AI provider"
+msgstr "Voeg een AI-provider toe"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_search
+msgid "Archived"
+msgstr "Gearchiveerd"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__pdf_engine__auto
+msgid "Automatic"
+msgstr "Automatisch"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__res_company__ow_ocr_mode__auto
+msgid "Automatically"
+msgstr "Automatisch"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Bank account %s is not a valid IBAN and was not linked."
+msgstr "Bankrekening %s is geen geldig IBAN en is niet gekoppeld."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__base_url
+msgid "Base URL"
+msgstr "Basis-URL"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_account_invoice_filter
+msgid "Being Digitized"
+msgstr "Wordt gedigitaliseerd"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Bill %s"
+msgstr "Factuur %s"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Bill date"
+msgstr "Factuurdatum"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Bill line"
+msgstr "Factuurregel"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Bill number"
+msgstr "Factuurnummer"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_can_digitize
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__ow_ocr_can_digitize
+msgid "Can Be Digitized"
+msgstr "Kan gedigitaliseerd worden"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid ""
+"Caution: IBAN %(new)s on the document differs from the known account "
+"(%(known)s) and was not linked. Check this with the vendor, using a phone "
+"number you already had."
+msgstr ""
+"Let op: IBAN %(new)s op de factuur wijkt af van de bekende rekening "
+"(%(known)s) en is niet gekoppeld. Controleer dit bij de leverancier, via een"
+" telefoonnummer dat je al had."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.res_config_settings_view_form
+msgid "Choose a provider to start digitizing."
+msgstr "Kies een provider om te kunnen digitaliseren."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.res_config_settings_view_form
+msgid "Combine the bill lines into one line per tax rate"
+msgstr "Voeg de factuurregels samen tot één regel per btw-tarief"
+
+#. module: ow_invoice_ocr
+#: model:ir.model,name:ow_invoice_ocr.model_res_company
+msgid "Companies"
+msgstr "Bedrijven"
+
+#. module: ow_invoice_ocr
+#: model:ir.model,name:ow_invoice_ocr.model_res_config_settings
+msgid "Config Settings"
+msgstr "Configuratie-instellingen"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid "Connection"
+msgstr "Verbinding"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/ow_ocr_provider.py:0
+msgid "Connection OK. The model read the sample PDF correctly."
+msgstr "Verbinding OK. Het model heeft de voorbeeld-PDF goed gelezen."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Could not reach %s: %s"
+msgstr "Kon %s niet bereiken: %s"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__create_uid
+msgid "Created by"
+msgstr "Aangemaakt door"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__create_date
+msgid "Created on"
+msgstr "Aangemaakt op"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Currency"
+msgstr "Valuta"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_state
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__ow_ocr_state
+msgid "Digitization"
+msgstr "Digitalisering"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_error
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__ow_ocr_error
+msgid "Digitization Error"
+msgstr "Fout bij digitaliseren"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_account_invoice_filter
+msgid "Digitization Failed"
+msgstr "Digitaliseren mislukt"
+
+#. module: ow_invoice_ocr
+#. odoo-javascript
+#: code:addons/ow_invoice_ocr/static/src/ocr_status/ocr_status.xml:0
+msgid ""
+"Digitization failed. Click Refresh to save your changes and see the reason."
+msgstr ""
+"Digitaliseren is mislukt. Klik op Vernieuwen om je wijzigingen op te slaan "
+"en de reden te zien."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_move_form
+msgid "Digitization failed:"
+msgstr "Digitaliseren is mislukt:"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_move_form
+msgid "Digitize Again"
+msgstr "Opnieuw digitaliseren"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_move_form
+msgid "Digitize Document"
+msgstr "Document digitaliseren"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_company__ow_ocr_mode
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_config_settings__ow_ocr_mode
+msgid "Digitize Vendor Bills"
+msgstr "Inkoopfacturen digitaliseren"
+
+#. module: ow_invoice_ocr
+#: model:ir.actions.server,name:ow_invoice_ocr.ir_cron_ow_ocr_ir_actions_server
+msgid "Digitize vendor bills"
+msgstr "Inkoopfacturen digitaliseren"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__account_move__ow_ocr_state__done
+msgid "Digitized"
+msgstr "Gedigitaliseerd"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__display_name
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__display_name
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_company__display_name
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_config_settings__display_name
+msgid "Display Name"
+msgstr "Schermnaam"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__res_company__ow_ocr_mode__no
+msgid "Do not digitize"
+msgstr "Niet digitaliseren"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.res_config_settings_view_form
+msgid "Document Digitization"
+msgstr "Documentdigitalisering"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Due date"
+msgstr "Vervaldatum"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Enter a base URL and a model."
+msgstr "Vul een base URL en een model in."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__account_move__ow_ocr_state__failed
+msgid "Failed"
+msgstr "Mislukt"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "IBAN"
+msgstr "IBAN"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "IBAN %s is archived for this vendor and was not linked."
+msgstr "IBAN %s is bij deze leverancier gearchiveerd en is niet gekoppeld."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "IBAN %s is new for this vendor. Check it before you pay."
+msgstr "IBAN %s is nieuw bij deze leverancier. Controleer het vóór betaling."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__id
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__id
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_company__id
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_config_settings__id
+msgid "ID"
+msgstr "ID"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Insufficient credit."
+msgstr "Onvoldoende tegoed."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Invalid (non-JSON) answer from %s: %s"
+msgstr "Ongeldig (niet-JSON) antwoord van %s: %s"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Invalid API key."
+msgstr "Ongeldige API-key."
+
+#. module: ow_invoice_ocr
+#: model:ir.model,name:ow_invoice_ocr.model_account_move
+msgid "Journal Entry"
+msgstr "Boeking"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_lang
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__ow_ocr_lang
+msgid "Language of Digitization Messages"
+msgstr "Taal van de digitaliseringsmeldingen"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__write_uid
+msgid "Last Updated by"
+msgstr "Laatst bijgewerkt door"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__write_date
+msgid "Last Updated on"
+msgstr "Laatst bijgewerkt op"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.res_config_settings_view_form
+msgid "Manage Providers"
+msgstr "Providers beheren"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__provider_type__mistral
+msgid "Mistral"
+msgstr "Mistral"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__model
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid "Model"
+msgstr "Model"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Model or URL not found."
+msgstr "Model of URL niet gevonden."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__name
+msgid "Name"
+msgstr "Naam"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__pdf_engine__native
+msgid "Native (the model reads the PDF itself)"
+msgstr "Native (model leest de PDF zelf)"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "New vendor created: %s — check the details."
+msgstr "Nieuwe leverancier aangemaakt: %s — controleer de gegevens."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "No API key set for %s."
+msgstr "Geen API-key ingesteld voor %s."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "No bill lines recognized; created a single summary line."
+msgstr "Geen factuurregels herkend; één samenvattingsregel aangemaakt."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "No purchase tax of %g%% found; choose the tax yourself."
+msgstr "Geen inkoop-btw van %g%% gevonden; kies de btw zelf."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "No valid JSON found in the answer of the model."
+msgstr "Geen geldige JSON gevonden in de respons van het model."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "No vendor recognized; fill it in manually."
+msgstr "Geen leverancier herkend; vul deze handmatig in."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__res_company__ow_ocr_mode__manual
+msgid "On demand only"
+msgstr "Alleen op verzoek"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_company__ow_ocr_single_line_per_tax
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_res_config_settings__ow_ocr_single_line_per_tax
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.res_config_settings_view_form
+msgid "One Line per Tax Rate"
+msgstr "Eén regel per btw-tarief"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,help:ow_invoice_ocr.field_ow_ocr_provider__privacy_strict
+msgid ""
+"Only use underlying providers without data retention (zdr and "
+"data_collection=deny). Limits the choice of models."
+msgstr ""
+"Gebruik alleen onderliggende providers zonder dataretentie (zdr en "
+"data_collection=deny). Beperkt de modelkeuze."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__provider_type__openai
+msgid "OpenAI-compatible"
+msgstr "OpenAI-compatibel"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__provider_type__openrouter
+msgid "OpenRouter"
+msgstr "OpenRouter"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__pdf_engine
+msgid "PDF Engine"
+msgstr "PDF-engine"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_warnings
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_account_move__ow_ocr_warnings
+msgid "Points to Check"
+msgstr "Aandachtspunten"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Points to check"
+msgstr "Aandachtspunten"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__account_move__ow_ocr_state__processing
+msgid "Processing"
+msgstr "Bezig"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Processing was interrupted. Please try again."
+msgstr "De verwerking is onderbroken. Probeer het opnieuw."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__account_move__ow_ocr_state__queued
+msgid "Queued"
+msgstr "In wachtrij"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Rate limit reached; try again later."
+msgstr "Limiet bereikt; probeer later opnieuw."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.res_config_settings_view_form
+msgid "Read vendor bills (PDF or image) with AI"
+msgstr "Lees leveranciersfacturen (PDF of afbeelding) uit met AI"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Recognized as a credit note; the bill was converted."
+msgstr "Herkend als creditnota; de factuur is omgezet."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.view_move_form
+msgid "Refresh"
+msgstr "Vernieuwen"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__sequence
+msgid "Sequence"
+msgstr "Volgorde"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__privacy_strict
+msgid "Strict Privacy"
+msgstr "Strikte privacy"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Subtotal"
+msgstr "Subtotaal"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Tax"
+msgstr "Btw"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Tax amount"
+msgstr "Btw-bedrag"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,help:ow_invoice_ocr.field_ow_ocr_provider__model
+msgid ""
+"Technical name of the model at this provider. The model must be able to read"
+" PDFs; check that with 'Test Connection'."
+msgstr ""
+"Technische naam van het model bij deze provider. Het model moet PDF's kunnen"
+" lezen; controleer dat met 'Test verbinding'."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid "Test Connection"
+msgstr "Test verbinding"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "The answer from %s was cut off; the document is too long."
+msgstr "Het antwoord van %s is afgekapt; de factuur is te lang."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "The bill already had lines; they were not changed."
+msgstr "De factuur had al regels; die zijn niet aangepast."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "The bill was already processed while it was being digitized."
+msgstr "De factuur is tijdens het digitaliseren al verwerkt."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/ow_ocr_provider.py:0
+msgid ""
+"The connection works, but model %s did not read the sample PDF correctly. "
+"Choose a model that can read PDFs."
+msgstr ""
+"De verbinding werkt, maar model %s las de voorbeeld-PDF niet goed. Kies een "
+"model dat PDF's kan lezen."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid ""
+"The document charges 0% tax (exempt, reverse charge or EU); choose the tax "
+"yourself."
+msgstr ""
+"De factuur rekent 0% btw (vrijgesteld, verlegd of EU); kies de btw zelf."
+
+#. module: ow_invoice_ocr
+#. odoo-javascript
+#: code:addons/ow_invoice_ocr/static/src/ocr_status/ocr_status.xml:0
+msgid ""
+"The document has been digitized. Click Refresh to save your changes and see "
+"the result."
+msgstr ""
+"Het document is gedigitaliseerd. Klik op Vernieuwen om je wijzigingen op te "
+"slaan en het resultaat te zien."
+
+#. module: ow_invoice_ocr
+#. odoo-javascript
+#: code:addons/ow_invoice_ocr/static/src/ocr_status/ocr_status.xml:0
+msgid ""
+"The document is being digitized. This usually takes a few seconds; the bill "
+"refreshes by itself."
+msgstr ""
+"Het document wordt gedigitaliseerd. Dit duurt meestal enkele seconden; de "
+"factuur ververst vanzelf."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid ""
+"The document is no longer a draft, has no readable attachment, or digitizing"
+" is disabled."
+msgstr ""
+"Het document is geen concept meer, heeft geen leesbare bijlage of "
+"digitaliseren staat uit."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "The document looks like a credit note; change the type yourself."
+msgstr "Het document lijkt een creditnota; pas het type zelf aan."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "The document looks like a regular invoice, not a credit note."
+msgstr "Het document lijkt een gewone factuur, geen creditnota."
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,help:ow_invoice_ocr.field_account_bank_statement_line__ow_ocr_raw
+#: model:ir.model.fields,help:ow_invoice_ocr.field_account_move__ow_ocr_raw
+msgid ""
+"The raw JSON that the AI model read from the document. For checking and "
+"debugging; not copied."
+msgstr ""
+"De ruwe JSON die het AI-model uit het document haalde. Voor controle/debug; "
+"wordt niet meegekopieerd."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "The tax rate could not be read; choose the tax yourself."
+msgstr "Het btw-percentage is niet gelezen; kies de btw zelf."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "The total amount could not be read; check the amounts."
+msgstr "Het totaalbedrag is niet gelezen; controleer de bedragen."
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.actions.act_window,help:ow_invoice_ocr.ow_ocr_provider_action
+msgid ""
+"Then choose per company which provider reads the bills, in Settings → "
+"Digitization."
+msgstr ""
+"Kies daarna per bedrijf bij Instellingen → Digitalisering welke provider "
+"facturen uitleest."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid ""
+"This document cannot be digitized. It must be a draft vendor bill with a PDF"
+" or an image."
+msgstr ""
+"Dit document kan niet gedigitaliseerd worden. Het moet een concept-"
+"inkoopfactuur zijn met een PDF of afbeelding."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Total"
+msgstr "Totaal"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields,field_description:ow_invoice_ocr.field_ow_ocr_provider__provider_type
+msgid "Type"
+msgstr "Type"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Unexpected error. Try again or fill in the bill yourself."
+msgstr "Onverwachte fout. Probeer het opnieuw of vul de factuur zelf in."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/services/ocr_client.py:0
+msgid "Unexpected response structure from %s."
+msgstr "Onverwachte responsstructuur van %s."
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "VAT number"
+msgstr "Btw-nummer"
+
+#. module: ow_invoice_ocr
+#. odoo-python
+#: code:addons/ow_invoice_ocr/models/account_move.py:0
+msgid "Vendor"
+msgstr "Leverancier"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__pdf_engine__cloudflare-ai
+msgid "cloudflare-ai (free, text PDFs only)"
+msgstr "cloudflare-ai (gratis, alleen tekst-PDF's)"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid "e.g. OpenRouter"
+msgstr "bijv. OpenRouter"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid "e.g. gpt-4.1-nano"
+msgstr "bijv. gpt-4.1-nano"
+
+#. module: ow_invoice_ocr
+#: model_terms:ir.ui.view,arch_db:ow_invoice_ocr.ow_ocr_provider_view_form
+msgid "http://localhost:11434/v1"
+msgstr "http://localhost:11434/v1"
+
+#. module: ow_invoice_ocr
+#: model:ir.model.fields.selection,name:ow_invoice_ocr.selection__ow_ocr_provider__pdf_engine__mistral-ocr
+msgid "mistral-ocr (paid OCR, also for scans)"
+msgstr "mistral-ocr (betaalde OCR, ook scans)"

@@ -4,6 +4,7 @@
 |---|---|
 | ow_account_invoice_partner | Email invoices to the customer's invoice contact |
 | ow_ai | AI assistant in Discuss that reads Odoo data and changes it after confirmation, on any OpenAI-compatible provider |
+| ow_invoice_ocr | Reads vendor bills (PDF or image) with AI and fills in the draft bill, via OpenRouter, Mistral or any OpenAI-compatible provider |
 | ow_mail | Mail client in the Odoo backend (IMAP/SMTP, multiple accounts, tags, safe mode) |
 | ow_mail_oauth | OAuth2 (Gmail / Microsoft 365) for ow_mail accounts |
 | ow_mcp_server | MCP server: exposes models and records safely to AI clients |

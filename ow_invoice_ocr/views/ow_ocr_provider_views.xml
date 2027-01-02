@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ow_ocr_provider_view_form" model="ir.ui.view">
+        <field name="name">ow.ocr.provider.form</field>
+        <field name="model">ow.ocr.provider</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_test_connection" type="object"
+                            string="Test Connection" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger"
+                            invisible="active"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="e.g. OpenRouter"/></h1>
+                    </div>
+                    <group>
+                        <group string="Connection">
+                            <field name="active" invisible="1"/>
+                            <field name="provider_type"/>
+                            <field name="base_url" placeholder="http://localhost:11434/v1"/>
+                            <field name="api_key" password="True"/>
+                        </group>
+                        <group string="Model">
+                            <field name="model" placeholder="e.g. gpt-4.1-nano"/>
+                            <field name="pdf_engine" invisible="provider_type != 'openrouter'"/>
+                            <field name="privacy_strict" invisible="provider_type != 'openrouter'"/>
+                        </group>
+                    </group>
+                    <p class="text-muted">
+                        'Test Connection' sends a small sample invoice to the
+                        provider, which may charge a minimal amount for it.
+                    </p>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="ow_ocr_provider_view_list" model="ir.ui.view">
+        <field name="name">ow.ocr.provider.list</field>
+        <field name="model">ow.ocr.provider</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="provider_type"/>
+                <field name="model"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="ow_ocr_provider_view_search" model="ir.ui.view">
+        <field name="name">ow.ocr.provider.search</field>
+        <field name="model">ow.ocr.provider</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="model"/>
+                <filter name="inactive" string="Archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="ow_ocr_provider_action" model="ir.actions.act_window">
+        <field name="name">AI Providers</field>
+        <field name="res_model">ow.ocr.provider</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Add an AI provider</p>
+            <p>Then choose per company which provider reads the bills, in Settings → Digitization.</p>
+        </field>
+    </record>
+
+    <menuitem id="ow_ocr_provider_menu"
+              name="AI Providers"
+              parent="account.account_account_menu"
+              action="ow_ocr_provider_action"
+              groups="base.group_system"
+              sequence="90"/>
+</odoo>
