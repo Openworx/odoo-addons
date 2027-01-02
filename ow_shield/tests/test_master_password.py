@@ -822,6 +822,13 @@ class TestMasterPasswordBruteForce(HttpCase):
 
     def test_18_no_credentials_anywhere_and_mail_volume_bounded(self):
         ip = "203.0.113.180"
+        # its own recipient: without demo data no administrator has an
+        # e-mail address, and then no mail is queued at all
+        recipient = "waf-test-18@example.test"
+        alerts = [("subject", "ilike", "OW Shield: master-password%"),
+                  ("email_to", "=", recipient)]
+        self._dbwrite(lambda env: env["waf.alert.channel"].create({
+            "name": "waf-test-18", "kind": "email", "email": recipient}))
         try:
             for _ in range(5):
                 self._attempt(ip, pwd=SENTINEL)
@@ -840,9 +847,7 @@ class TestMasterPasswordBruteForce(HttpCase):
                     self.assertNotIn(SENTINEL, value or "")
             mails = self._dbread(lambda env: [
                 (m.subject or "", m.body_html or "")
-                for m in env["mail.mail"].sudo().search(
-                    [("subject", "ilike",
-                      "OW Shield: master-password%")])])
+                for m in env["mail.mail"].sudo().search(alerts)])
             self.assertEqual(len(mails), 1, "one alert per lockout")
             joined = " ".join(s + " " + b for s, b in mails)
             self.assertNotIn(SENTINEL, joined)
@@ -855,12 +860,18 @@ class TestMasterPasswordBruteForce(HttpCase):
                 self._attempt(ip, pwd=SENTINEL)
             middleware.flush_hits()
             mails2 = self._dbread(lambda env: env["mail.mail"].sudo(
-                ).search_count(
-                [("subject", "ilike",
-                  "OW Shield: master-password%")]))
+                ).search_count(alerts))
             self.assertEqual(mails2, 1)
         finally:
             self._clear_probe(ip)
+            # adding and removing the channel is itself reported
+            self._dbwrite(lambda env: (
+                env["waf.alert.channel"].search(
+                    [("name", "=", "waf-test-18")]).unlink(),
+                env["waf.event"].search(
+                    [("detail", "like", "waf-test-18")]).unlink(),
+                env["mail.mail"].sudo().search(
+                    [("body_html", "like", "waf-test-18")]).unlink()))
 
     def test_19_install_is_idempotent_and_non_http_calls_keep_working(self):
         # installing twice must not double-wrap
