@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 import os
@@ -64,11 +65,11 @@ class WafScan(models.Model):
     finding_ids = fields.One2many("waf.finding", "scan_id", readonly=True)
     score = fields.Integer(readonly=True)
     grade = fields.Char(readonly=True)
-    n_critical = fields.Integer(readonly=True)
-    n_high = fields.Integer(readonly=True)
-    n_medium = fields.Integer(readonly=True)
-    n_low = fields.Integer(readonly=True)
-    n_info = fields.Integer(readonly=True)
+    n_critical = fields.Integer("Critical", readonly=True)
+    n_high = fields.Integer("High", readonly=True)
+    n_medium = fields.Integer("Medium", readonly=True)
+    n_low = fields.Integer("Low", readonly=True)
+    n_info = fields.Integer("Info", readonly=True)
     posture_json = fields.Text(
         readonly=True,
         help="WAF configuration + traffic snapshot captured when the scan "
@@ -142,10 +143,13 @@ class WafScan(models.Model):
                 if counts["critical"]:
                     cfg = self.env["waf.config"].get_singleton()
                     cfg._notify_admins(
-                        subject=_("Security scan: %d critical finding(s), grade %s",
-                                  counts["critical"], grade),
+                        # _cron_alerts_flush sends what starts like this
+                        subject="OW Shield: " + _(
+                            "security scan: %d critical finding(s), grade %s",
+                            counts["critical"], grade),
+                        # a name can hold that of an uploaded file
                         body="<p>%s</p>" % "; ".join(
-                            f.name for f in findings.filtered(
+                            html.escape(f.name) for f in findings.filtered(
                                 lambda f: f.severity == "critical")),
                         chat=self.env["waf.event"]._instance_line(),
                         severity="critical",

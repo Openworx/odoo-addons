@@ -19,7 +19,7 @@ import odoo
 from odoo.sql_db import db_connect
 from urllib.parse import parse_qs, unquote_plus
 
-from . import engine, iputil, masterbp, recovery
+from . import countrydb, engine, iputil, masterbp, recovery
 from .normalize import normalize, normalize_headers
 
 _logger = logging.getLogger(__name__)
@@ -507,8 +507,12 @@ def _get_snapshot(dbname):
 _geo = {"resolved": False, "reader": None}
 
 
-def _geo_reader():
-    """The country database, or None when the server has none."""
+def _geo_reader(dbname=None):
+    """The country database: the one this Odoo database downloads, otherwise
+    the one of the server, otherwise None."""
+    own = countrydb.reader(dbname) if dbname else None
+    if own is not None:
+        return own
     if not _geo["resolved"]:
         try:
             from odoo.http import root
@@ -519,12 +523,12 @@ def _geo_reader():
     return _geo["reader"]
 
 
-def _geo_country(ip):
+def _geo_country(ip, dbname=None):
     # Attribution runs whenever a GeoIP database is present, independent
     # of country_mode: enforcing the country lists stays gated in
     # engine.evaluate, but the dashboard world map needs the data even
     # when country blocking is off.
-    reader = _geo_reader()
+    reader = _geo_reader(dbname)
     if reader is None or not ip:
         return None
     try:
@@ -839,7 +843,6 @@ _JSON2_PATH_RE = re.compile(
     r"^/json/2/([\w.]{1,80})/([\w.]{1,80})$", re.IGNORECASE)
 _REPORT_IDS_RE = re.compile(r"^/report/[^/]+/[^/]+/([\d,]{1,8192})$")
 _JSON_CTYPES = ("application/json", "application/json-rpc")
-FIELD_CAP = 32
 
 # credentials/tokens never enter the structured context: they must not be
 # matchable, counter-derivable, or ever reachable from the traffic log.
@@ -893,19 +896,25 @@ def _kv_pairs(text):
     the _rpc_extract merge, because an empty parameter is what the app
     sees there. Counting the query value instead would blame someone
     else for an empty-field request.
+
+    Every field is read, however many there are (the size of the text is
+    bounded already): a limit would let a request hide its login behind a
+    pile of others. Names are stored in lower case, but the app tells
+    "Login" from "login": the spelling in lower case wins.
     """
-    out = {}
+    out, exact = {}, set()
     if not text:
         return out
     try:
         for name, vals in parse_qs(text, keep_blank_values=True).items():
             lname = name[:40].lower()
-            if lname in _CREDENTIAL_PARAMS or lname in out:
+            if lname in _CREDENTIAL_PARAMS or lname in exact \
+                    or (lname in out and name != lname):
                 continue          # first occurrence wins, like the app
+            if name == lname:
+                exact.add(name)
             value = (vals[0] if vals else "").strip()
             out[lname] = value[:80].lower()
-            if len(out) >= FIELD_CAP:
-                break
     except Exception:
         return out
     return out
@@ -940,6 +949,8 @@ def _multipart_fields(prefix, ctype_full):
     later part. Concatenating duplicates instead would change the WAF's
     counter key on every request while the controller keeps targeting
     the same account.
+
+    All fields are read and lower case wins, as in _kv_pairs.
     """
     if _MPDecoder is None:  # pragma: no cover
         return {}
@@ -952,7 +963,7 @@ def _multipart_fields(prefix, ctype_full):
             return {}
         decoder = _MPDecoder(boundary.encode("ascii"))
         decoder.receive_data(prefix)
-        chunks = {}
+        chunks, exact = {}, set()
         current = None              # field name collecting value bytes
         while True:
             event = decoder.next_event()
@@ -960,9 +971,12 @@ def _multipart_fields(prefix, ctype_full):
                 current = None
             elif isinstance(event, _MPField):
                 name = (event.name or "").strip()[:40].lower()
+                is_exact = event.name == name
                 if name and name not in _CREDENTIAL_PARAMS \
-                        and name not in chunks \
-                        and len(chunks) < FIELD_CAP:
+                        and name not in exact \
+                        and (is_exact or name not in chunks):
+                    if is_exact:
+                        exact.add(name)
                     # first occurrence only: a second part with this name
                     # contributes nothing, like dict(MultiDict)
                     current = name
@@ -1244,9 +1258,7 @@ def _extract(environ, snap, session, dbname):
         "query": environ.get("QUERY_STRING", ""),
         "ua": environ.get("HTTP_USER_AGENT", ""),
         "has_session": _trusted_session(session, path, dbname),
-        "ip": iputil.resolve_client_ip(
-            environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
-            environ.get("HTTP_X_FORWARDED_FOR"), snap["trusted_networks"]),
+        "ip": iputil.client_ip(environ, snap["trusted_networks"]),
         "norm_body": None,
     }
     # verified authenticated identity for rate keys: the uid comes from the
@@ -1851,9 +1863,7 @@ def _pre_db_guard(environ, start_response):
         snap = _get_snapshot(dbname)
         if not snap:
             continue  # db without OW Shield policy (uninstalled/off)
-        ip_str = iputil.resolve_client_ip(
-            environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
-            environ.get("HTTP_X_FORWARDED_FOR"), snap["trusted_networks"])
+        ip_str = iputil.client_ip(environ, snap["trusted_networks"])
         ip_obj = iputil.parse_ip(ip_str) if ip_str else None
         req = {
             "method": method,
@@ -1950,7 +1960,7 @@ def guard(self, environ, start_response, original_call):
             # class of phantom lockouts.
             _credit_mode[dbname] = snap["mode"]
             counters.clear()
-        country = _geo_country(req["ip"])
+        country = _geo_country(req["ip"], dbname)
         if req["method"] == "GET" and req["path"].startswith("/waf/recover/"):
             # recovery links must reach the token check even from a blocked
             # IP; the controller validates the HMAC signature + expiry and
@@ -2178,3 +2188,4 @@ def reset_caches():
     masterbp.reset_cache()
     _geo["resolved"] = False
     _geo["reader"] = None
+    countrydb.forget()

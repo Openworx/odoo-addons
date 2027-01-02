@@ -16,14 +16,17 @@
                         <h4 class="mb-0 me-auto">
                             <i class="fa fa-shield me-2 text-primary"/>OW Shield
                         </h4>
-                        <span t-attf-class="badge fs-6 {{ state.data.mode === 'enforce' ? 'text-bg-danger' : 'text-bg-warning' }}">
-                            <i t-attf-class="fa {{ state.data.mode === 'enforce' ? 'fa-lock' : 'fa-graduation-cap' }} me-1"/>
-                            <t t-esc="state.data.mode === 'enforce' ? 'Enforce' : 'Learning'"/> mode
+                        <span t-attf-class="badge fs-6 {{ modeInfo.color }}">
+                            <i t-attf-class="fa {{ modeInfo.icon }} me-1"/>
+                            <t t-esc="modeInfo.label"/>
                         </span>
                         <button t-if="state.data.mode === 'learning'" class="btn btn-danger btn-sm"
-                                t-on-click="() => this.setMode('enforce')">Enforce now</button>
+                                t-on-click="goLive">Go Live</button>
                         <button t-else="" class="btn btn-warning btn-sm"
-                                t-on-click="() => this.setMode('learning')">Back to Learning</button>
+                                t-on-click="() => this.setMode('learning')">
+                            <t t-if="state.data.mode === 'off'">Start Learning</t>
+                            <t t-else="">Back to Learning</t>
+                        </button>
                         <button class="btn btn-primary btn-sm" t-on-click="runScan"
                                 t-att-disabled="state.scanning">
                             <i class="fa fa-stethoscope me-1"/>
@@ -34,6 +37,14 @@
                                 title="Refresh"><i class="fa fa-refresh"/></button>
                         <button class="btn btn-secondary btn-sm" t-on-click="() => this.open('action_waf_config')"
                                 title="Configuration"><i class="fa fa-cog"/></button>
+                    </div>
+
+                    <div t-if="!state.data.setup_done" role="alert"
+                         class="alert alert-info d-flex flex-wrap align-items-center gap-2">
+                        <span class="me-auto"><b>New here?</b> Set up OW Shield in five short steps.</span>
+                        <button class="btn btn-primary btn-sm"
+                                t-on-click="() => this.open('action_waf_setup')">
+                            <i class="fa fa-magic me-1"/>Start Setup</button>
                     </div>
 
                     <!-- =================================================== tiles -->
@@ -199,15 +210,21 @@
                                     <div t-if="!mapHasData"
                                          class="o_waf-chart-empty text-muted">
                                         <t t-if="!state.data.country_ready">
-                                            <i class="fa fa-map-o me-2"/>
-                                            Country detection needs the MaxMind
-                                            GeoLite2-Country database on the server
-                                            (<code>geoip_country_db</code>) —
-                                            traffic is still inspected and blocked without it.
+                                            <div>
+                                                <i class="fa fa-map-o me-2"/>The map needs a country database:
+                                                choose one in the settings, under Countries.
+                                            </div>
                                         </t>
                                         <t t-else="">
                                             No geolocated events in this period.
                                         </t>
+                                    </div>
+                                    <div t-if="state.data.country_source !== 'none'"
+                                         class="small text-muted text-end px-2">
+                                        <a t-if="state.data.country_source === 'dbip'"
+                                           href="https://db-ip.com" target="_blank">IP Geolocation by DB-IP</a>
+                                        <t t-else="">Includes GeoLite Data created by MaxMind, available from
+                                            <a href="https://www.maxmind.com" target="_blank">maxmind.com</a></t>
                                     </div>
                                 </div>
                             </div>

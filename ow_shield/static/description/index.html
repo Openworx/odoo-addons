@@ -89,7 +89,7 @@
             <div style="display: inline-block; box-sizing: border-box; width: 48%; vertical-align: top; margin: 0 0.5% 14px 0.5%; background-color: #fff; border: 1px solid #dfe9f2; border-radius: 10px; padding: 20px 22px;">
                 <div style="font-size: 24px; margin-bottom: 8px;">🗺️</div>
                 <h3 style="margin: 0 0 6px 0; color: #14212E; font-size: 17px; font-weight: 700;">IP &amp; country controls<span style="color: #ff950e;">.</span></h3>
-                <p style="margin: 0; color: #55677a; font-size: 15px;">CIDR allow and deny lists with reasons and expiry dates. Optional country allow/deny gating via a local MaxMind GeoLite2 database — and country attribution for the map works even when gating is off.</p>
+                <p style="margin: 0; color: #55677a; font-size: 15px;">CIDR allow and deny lists with reasons and expiry dates. Optional country allow/deny gating via a local DB-IP or MaxMind GeoLite2 database, kept up to date for you — and country attribution for the map works even when gating is off.</p>
             </div>
 
             <div style="display: inline-block; box-sizing: border-box; width: 48%; vertical-align: top; margin: 0 0.5% 14px 0.5%; background-color: #fff; border: 1px solid #dfe9f2; border-radius: 10px; padding: 20px 22px;">
@@ -219,7 +219,7 @@
         </div>
         <div style="margin-bottom: 20px; padding: 18px 20px; background-color: #EEF5FB; border: 1px solid #cfe3f5; border-radius: 10px;">
             <span style="display: inline-block; margin-right: 12px; width: 32px; height: 32px; background-color: #ff950e; color: #fff; border-radius: 50%; text-align: center; line-height: 32px; font-weight: 800; font-size: 14px;">+</span>
-            <strong style="color: #14212E;">Optional:</strong> drop a MaxMind <code style="background-color: #E3EFF9; padding: 1px 6px; border-radius: 4px;">GeoLite2-Country.mmdb</code> in Odoo's standard GeoIP path to light up the world map and country-based rules. Nothing else needs configuring: the log-pruning and weekly-scan crons are installed with the module.
+            <strong style="color: #14212E;">Optional:</strong> choose a country database in the setup to light up the world map and country-based rules. Nothing else needs configuring: the log-pruning and weekly-scan crons are installed with the module.
         </div>
     </div>
 
@@ -270,7 +270,7 @@
 
         <details style="margin-bottom: 10px; padding: 16px 20px; background-color: #fff; border: 1px solid #dfe9f2; border-radius: 10px;">
             <summary style="cursor: pointer; font-weight: 700; color: #14212E; font-size: 16px;">Do I need a MaxMind subscription?</summary>
-            <p style="margin: 12px 0 0 0; color: #55677a; font-size: 15px;">No. The firewall works completely without geolocation. Drop the free GeoLite2-Country database (Odoo's standard GeoIP path) into your server and the world map, country flags and country allow/deny rules light up automatically — the file never leaves your machine.</p>
+            <p style="margin: 12px 0 0 0; color: #55677a; font-size: 15px;">No. The firewall works completely without geolocation. For the world map, country flags and country allow/deny rules, choose the free DB-IP database (no account) or MaxMind GeoLite2 (free account) in the settings. It is downloaded to your server and looked up there: no visitor address is sent.</p>
         </details>
 
         <details style="padding: 16px 20px; background-color: #fff; border: 1px solid #dfe9f2; border-radius: 10px;">

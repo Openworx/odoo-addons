@@ -34,16 +34,14 @@ class ResDeviceLog(models.Model):
         WAF and patch it only during core's trace update, then restore.
         """
         environ = request.httprequest.environ
-        peer = environ.get("REMOTE_ADDR")
+        seen_by_core = environ.get("REMOTE_ADDR")
         try:
             cfg = self.env["waf.config"].sudo().get_singleton()
-            real_ip = iputil.resolve_client_ip(
-                peer, environ.get("HTTP_X_REAL_IP"),
-                environ.get("HTTP_X_FORWARDED_FOR"),
-                iputil.parse_cidrs(cfg.trusted_proxies))
+            real_ip = iputil.user_ip(
+                environ, iputil.parse_cidrs(cfg.trusted_proxies))
         except Exception:  # fail-open: never break request dispatch
             return super()._update_device(request)
-        if not real_ip or real_ip == peer:
+        if not real_ip or real_ip == seen_by_core:
             return super()._update_device(request)
         # Odoo's HTTPRequest proxies remote_addr through a property on the
         # wrapped werkzeug request, so neither the WSGI environ nor the

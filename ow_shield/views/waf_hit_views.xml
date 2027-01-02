@@ -7,21 +7,50 @@
             <list create="0" edit="0" decoration-danger="blocked"
                   decoration-warning="action == 'log' and severity >= 4" default_order="id desc">
                 <field name="create_date" string="Time" widget="datetime"/>
-                <field name="ip"/>
-                <field name="country" optional="show"/>
-                <field name="method" optional="show"/>
+                <field name="ip" width="130px"/>
+                <field name="country" optional="show" width="70px"/>
+                <field name="method" optional="show" width="75px"/>
                 <field name="path"/>
                 <field name="rule_name"/>
                 <field name="category" optional="show"/>
                 <field name="severity" optional="show"/>
                 <field name="mode" optional="hide"/>
                 <field name="action"/>
-                <field name="blocked"/>
+                <field name="blocked" width="75px"/>
                 <button name="action_block_ip" type="object" string="Block IP"
                         icon="fa-ban"/>
                 <button name="action_allow_ip" type="object" string="Allow IP"
                         icon="fa-shield"/>
             </list>
+        </field>
+    </record>
+
+    <!-- what a phone shows instead of the list -->
+    <record id="view_waf_hit_kanban" model="ir.ui.view">
+        <field name="name">waf.hit.kanban</field>
+        <field name="model">waf.hit</field>
+        <field name="arch" type="xml">
+            <kanban create="0" edit="0" default_order="id desc">
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between">
+                            <field name="ip" class="fw-bold"/>
+                            <field name="create_date" class="text-muted small"/>
+                        </div>
+                        <field name="rule_name"/>
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="text-muted small text-truncate">
+                                <field name="method"/> <field name="path"/>
+                            </span>
+                            <field name="blocked" invisible="1"/>
+                            <span class="badge text-bg-danger"
+                                  invisible="not blocked">Blocked</span>
+                            <span class="badge text-bg-secondary"
+                                  invisible="blocked">Logged</span>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
         </field>
     </record>
 
@@ -46,6 +75,17 @@
                             <field name="create_date"/>
                             <field name="ip"/>
                             <field name="country"/>
+                            <field name="country_source" invisible="1"/>
+                            <div class="text-muted small" colspan="2"
+                                 invisible="not country or country_source not in ('dbip', 'maxmind')">
+                                <a href="https://db-ip.com" target="_blank"
+                                   invisible="country_source != 'dbip'">IP
+                                Geolocation by DB-IP</a>
+                                <span invisible="country_source != 'maxmind'">
+                                    Includes GeoLite Data created by MaxMind,
+                                    available from maxmind.com
+                                </span>
+                            </div>
                             <field name="method"/>
                             <field name="path"/>
                             <field name="query"/>
@@ -115,7 +155,7 @@
     <record id="action_waf_hit" model="ir.actions.act_window">
         <field name="name">Traffic Log</field>
         <field name="res_model">waf.hit</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">list,kanban,form</field>
         <field name="context">{}</field>
     </record>
 

@@ -52,10 +52,8 @@ class ResUsers(models.Model):
         if environ is None:
             return ip
         try:
-            return iputil.resolve_client_ip(
-                environ.get("REMOTE_ADDR"), environ.get("HTTP_X_REAL_IP"),
-                environ.get("HTTP_X_FORWARDED_FOR"),
-                iputil.parse_cidrs(cfg.trusted_proxies))
+            return iputil.user_ip(
+                environ, iputil.parse_cidrs(cfg.trusted_proxies))
         except Exception:
             return ip
 
@@ -87,7 +85,11 @@ class ResUsers(models.Model):
             if track and ip:
                 self._waf_record_login_failure(cfg, ip)
             raise
-        if cfg.login_fail_enabled and ip:
+        # Not for a customer: anybody can have such an account, and could then
+        # go on guessing by logging in with it now and again.
+        # sudo: the login still runs as the public user
+        if cfg.login_fail_enabled and ip and not self.env["res.users"] \
+                .sudo().browse(auth_info["uid"]).share:
             # a success ends the window in every mode: learning-phase
             # worker-local counts and the note throttle must not survive
             # a good login either
@@ -285,7 +287,7 @@ class ResUsers(models.Model):
         _logger.warning("WAF: login brute-force lockout applied to %s", network)
 
     def _waf_clear_login_hits(self, ip):
-        """A successful login ends the shared counter window for this IP."""
+        """The login of an employee ends the shared window for this IP."""
         network = ip + ("/128" if ":" in ip else "/32")
         try:
             with db_connect(self.env.cr.dbname).cursor() as cr:

@@ -1,3 +1,6 @@
+from .core import countrydb
+
+
 def post_init_hook(env):
     """Create the config row.
 
@@ -7,3 +10,8 @@ def post_init_hook(env):
     upgrades without new pack rules.
     """
     env["waf.config"].get_singleton()
+
+
+def uninstall_hook(env):
+    """Do not leave the downloaded country database behind."""
+    countrydb.remove(env.cr.dbname)

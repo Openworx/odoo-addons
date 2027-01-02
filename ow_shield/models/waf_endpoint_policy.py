@@ -42,7 +42,7 @@ class WafEndpointPolicy(models.Model):
     category = fields.Char(required=True, index=True, default="endpoint",
                            help="Policy group, used for filtering and reporting.")
     route_re = fields.Char(
-        required=True,
+        string="URL Pattern", required=True,
         help="Python regular expression matched against the normalized URL "
              "path (whole-route-group policies anchor it: ^...$).")
     methods = fields.Char(
@@ -86,14 +86,14 @@ class WafEndpointPolicy(models.Model):
         help="Log: matching requests stay visible in the traffic log but are "
              "never refused. Block: refused with the generic block page while "
              "the firewall runs in Enforce mode.")
-    severity = fields.Integer(default=4,
+    severity = fields.Integer(default=4, aggregator=None,
                               help="1 = informational, 5 = critical.")
     exempt_nets = fields.Text(
         help="CIDRs explicitly exempt from THIS policy (trusted management "
              "networks, e.g. the office VPN that may reach the database "
              "manager). One per line or comma-separated.")
     rate_max = fields.Integer(
-        default=0,
+        default=0, aggregator=None, string="Rate Limit",
         help="Requests matching this policy are counted in a counter shared "
              "by every worker process; this is the limit per window. "
              "0 = no rate limit (plain allow/log/block policy).")

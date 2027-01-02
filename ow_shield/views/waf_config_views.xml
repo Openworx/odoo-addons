@@ -12,6 +12,8 @@
                             string="Allow My Current IP (72h)"/>
                     <button name="action_reload_rules" type="object"
                             string="Reload Built-in Rules"/>
+                    <button name="action_setup" type="object"
+                            string="Setup"/>
                     <field name="mode" widget="statusbar"
                            statusbar_visible="off,learning,enforce"/>
                 </header>
@@ -45,6 +47,18 @@
                                    string="Live Sessions"/>
                         </button>
                     </div>
+                    <field name="setup_done" invisible="1"/>
+                    <div invisible="setup_done"
+                         class="alert alert-info o_waf_mode-banner mb-3"
+                         role="alert">
+                        <p>
+                            <b>New here?</b> Set up OW Shield in five short
+                            steps.
+                        </p>
+                        <button name="action_setup" type="object"
+                                string="Start Setup" icon="fa-magic"
+                                class="btn btn-primary"/>
+                    </div>
                     <widget name="web_ribbon" title="Learning"
                             bg_color="text-bg-warning"
                             tooltip="Matching requests are logged, not blocked"
@@ -76,171 +90,216 @@
                         <b>The firewall is off:</b> rules neither block nor
                         log; only manual block/allow entries apply.
                     </div>
-                    <group>
-                        <group string="Traffic &amp; trust">
-                            <field name="trusted_proxies"/>
-                            <field name="country_mode"/>
-                            <field name="country_ids" widget="many2many_tags"
-                                   invisible="country_mode == 'off'"/>
-                            <div class="alert alert-warning mb-2" role="alert"
-                                 colspan="2"
-                                 invisible="country_mode == 'off' or not geoip_missing">
-                                <b>Does nothing yet:</b> this server has no
-                                country database. Put the free MaxMind
-                                <i>GeoLite2-Country.mmdb</i> on the server, set
-                                <code>geoip_country_db</code> in odoo.conf to
-                                its path and restart Odoo.
-                            </div>
-                        </group>
-                        <group string="Inspection &amp; retention">
-                            <field name="body_scan_max"/>
-                            <field name="retention_days"/>
-                        </group>
-                    </group>
-                    <group>
-                        <group string="Watch critical changes">
-                            <field name="watch_admins"
-                                   widget="boolean_toggle"/>
-                            <field name="watch_api_keys"
-                                   widget="boolean_toggle"/>
-                            <field name="watch_banks"
-                                   widget="boolean_toggle"/>
-                            <field name="watch_automations"
-                                   widget="boolean_toggle"/>
-                            <field name="watch_exports"
-                                   widget="boolean_toggle"/>
-                            <field name="export_alert_rows"
-                                   invisible="not watch_exports"/>
-                            <field name="watch_logins"
-                                   widget="boolean_toggle"/>
-                            <field name="geoip_missing" invisible="1"/>
-                            <div class="alert alert-warning mb-2" role="alert"
-                                 colspan="2"
-                                 invisible="not watch_logins or not geoip_missing">
-                                <b>Does nothing yet:</b> this server has no
-                                country database. Put the free MaxMind
-                                <i>GeoLite2-Country.mmdb</i> on the server, set
-                                <code>geoip_country_db</code> in odoo.conf to
-                                its path and restart Odoo.
-                            </div>
-                            <field name="check_leaked_passwords"
-                                   widget="boolean_toggle"/>
-                        </group>
-                        <group string="Alerts">
-                            <field name="change_alert_level"/>
-                            <div class="text-muted" colspan="2">
-                                Alerts go to every
-                                <button name="%(action_waf_alert_channel)d"
-                                        type="action" class="btn-link p-0"
-                                        string="alert channel"/>
-                                (e-mail, ntfy, Mattermost, Slack, Google
-                                Chat, webhook). Without an e-mail channel, all
-                                administrators get the e-mails.
-                            </div>
-                        </group>
-                    </group>
-                    <group>
-                        <group string="Automatic IP lockout">
-                            <field name="auto_lockout_enabled"
-                                   string="Enabled" widget="boolean_toggle"/>
-                            <field name="auto_lockout_max"
-                                   invisible="not auto_lockout_enabled"/>
-                            <field name="auto_lockout_window"
-                                   invisible="not auto_lockout_enabled"/>
-                            <field name="auto_lockout_minutes"
-                                   invisible="not auto_lockout_enabled"/>
-                        </group>
-                        <group string="Login brute force">
-                            <field name="login_fail_enabled"
-                                   string="Enabled" widget="boolean_toggle"/>
-                            <field name="login_fail_max"
-                                   invisible="not login_fail_enabled"/>
-                            <field name="login_fail_window"
-                                   invisible="not login_fail_enabled"/>
-                            <field name="login_fail_minutes"
-                                   invisible="not login_fail_enabled"/>
-                        </group>
-                    </group>
-                    <group>
-                        <group string="Scanners and floods">
-                            <field name="probe_action" string="Action"/>
-                            <field name="probe_max"
-                                   invisible="probe_action == 'off'"/>
-                            <field name="probe_window"
-                                   invisible="probe_action == 'off'"/>
-                            <field name="flood_max"
-                                   invisible="probe_action == 'off'"/>
-                            <field name="probe_minutes"
-                                   invisible="probe_action != 'block'"/>
-                        </group>
-                    </group>
-                    <group string="Database master password"
-                           col="1">
-                        <div class="row">
-                            <group colspan="4" col="4">
-                                <field name="master_bp_enabled"
-                                       string="Enabled"
-                                       widget="boolean_toggle"/>
-                                <field name="master_bp_max"
-                                       invisible="not master_bp_enabled"/>
-                                <field name="master_bp_window"
-                                       invisible="not master_bp_enabled"/>
-                                <field
-                                    name="master_bp_lockout_minutes"
-                                    invisible="not master_bp_enabled"/>
+                    <notebook>
+                        <page string="Automatic Blocks" name="lockouts">
+                            <group>
+                                <group string="Automatic IP lockout">
+                                    <field name="auto_lockout_enabled"
+                                           string="Enabled" widget="boolean_toggle"/>
+                                    <field name="auto_lockout_max"
+                                           string="Block After (hits)"
+                                           invisible="not auto_lockout_enabled"/>
+                                    <field name="auto_lockout_window"
+                                           string="Counted Over (minutes)"
+                                           invisible="not auto_lockout_enabled"/>
+                                    <field name="auto_lockout_minutes"
+                                           string="Block For (minutes)"
+                                           invisible="not auto_lockout_enabled"/>
+                                </group>
+                                <group string="Login brute force">
+                                    <field name="login_fail_enabled"
+                                           string="Enabled" widget="boolean_toggle"/>
+                                    <field name="login_fail_max"
+                                           string="Block After (failures)"
+                                           invisible="not login_fail_enabled"/>
+                                    <field name="login_fail_window"
+                                           string="Counted Over (minutes)"
+                                           invisible="not login_fail_enabled"/>
+                                    <field name="login_fail_minutes"
+                                           string="Block For (minutes)"
+                                           invisible="not login_fail_enabled"/>
+                                </group>
                             </group>
-                        </div>
-                        <div class="text-muted">
-                            This counts <b>confirmed failed master-password
-                            checks</b> -- odoo's own verification decided
-                            "wrong password" -- across the database
-                            manager, XML-RPC and JSON-RPC at once, in one
-                            counter per source address shared by the
-                            whole instance. Two different mechanisms live
-                            on the <i>Endpoint policies</i> screen: the
-                            <b>database-manager policy</b> blocks the
-                            entire route group regardless of what is
-                            attempted, and <b>rate limits</b> count
-                            matching requests, not failed checks. The
-                            Nth failure here refuses only the
-                            db-management surface (never website or
-                            backend access) until the lockout expires;
-                            the alert e-mail carries a signed recovery
-                            link, and global allow entries are exempt as
-                            everywhere. A policy's own exempt networks do
-                            <i>not</i> exempt a network from master-
-                            password counting. While this module is in
-                            Learning mode no master-password lockout is
-                            enforced, <i>not even one that was started
-                            earlier in Enforce mode</i>; such a lockout
-                            keeps its expiry timer and blocks again if
-                            Enforce is re-enabled while it is still
-                            active.
-                            <button name="action_reset_master_counters"
-                                    type="object" class="btn-link"
-                                    string="Reset counters now"
-                                    confirm="End all master-password
-                                             failure windows and lift
-                                             active master-password
-                                             lockouts? Other protections
-                                             are not modified."/>
-                        </div>
-                    </group>
-                    <group>
-                        <group string="Live session control">
-                            <field name="session_idle_minutes"/>
-                        </group>
-                        <group string="Security scan defaults">
-                            <field name="scan_files" widget="boolean_toggle"/>
-                            <field name="scan_attachments"
-                                   widget="boolean_toggle"/>
-                        </group>
-                        <group string="Recovery links"
-                               groups="ow_shield.group_waf_manager">
-                            <field name="recover_secret" password="1"
-                                   readonly="1" copy="False"/>
-                        </group>
-                    </group>
+                            <group>
+                                <group string="Scanners and floods">
+                                    <field name="probe_action" string="Action"/>
+                                    <field name="probe_max"
+                                           string="Missing Pages (404)"
+                                           invisible="probe_action == 'off'"/>
+                                    <field name="probe_window"
+                                           string="Counted Over (minutes)"
+                                           invisible="probe_action == 'off'"/>
+                                    <field name="flood_max"
+                                           string="Requests per Minute"
+                                           invisible="probe_action == 'off'"/>
+                                    <field name="probe_minutes"
+                                           string="Block For (minutes)"
+                                           invisible="probe_action != 'block'"/>
+                                </group>
+                                <group string="Database master password">
+                                    <field name="master_bp_enabled" string="Enabled"
+                                           widget="boolean_toggle"/>
+                                    <field name="master_bp_max"
+                                           string="Block After (failures)"
+                                           invisible="not master_bp_enabled"/>
+                                    <field name="master_bp_window"
+                                           string="Counted Over (minutes)"
+                                           invisible="not master_bp_enabled"/>
+                                    <field name="master_bp_lockout_minutes"
+                                           string="Block For (minutes)"
+                                           invisible="not master_bp_enabled"/>
+                                    <div class="text-muted" colspan="2">
+                                        Counts wrong master passwords per address, in
+                                        the database manager, XML-RPC and JSON-RPC
+                                        together. A lockout closes only the database
+                                        management, not the website or the backend.
+                                        Allowed addresses are exempt.
+                                        <button name="action_reset_master_counters"
+                                                type="object" class="btn-link p-0"
+                                                string="Reset counters now"
+                                                confirm="End all master-password failure windows and lift active master-password lockouts? Other protections are not modified."/>
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Countries" name="countries">
+                            <group>
+                                <group string="Visitors by country">
+                                    <field name="country_mode"/>
+                                    <field name="country_ids" widget="many2many_tags"
+                                           invisible="country_mode == 'off'"/>
+                                    <div class="alert alert-warning mb-2" role="alert"
+                                         colspan="2"
+                                         invisible="country_mode == 'off' or not geoip_missing or country_source != 'none'">
+                                        <b>Does nothing yet:</b> this server has no
+                                        country database. Choose one on this page.
+                                    </div>
+                                    <div class="alert alert-danger mb-2" role="alert"
+                                         colspan="2"
+                                         invisible="not own_country_warning">
+                                        <field name="own_country_warning"
+                                               readonly="1" nolabel="1"/>
+                                    </div>
+                                </group>
+                                <group string="Country database">
+                                    <field name="country_source"/>
+                                    <field name="maxmind_account"
+                                           invisible="country_source != 'maxmind'"
+                                           required="country_source == 'maxmind'"/>
+                                    <field name="maxmind_key" password="1"
+                                           invisible="country_source != 'maxmind'"
+                                           required="country_source == 'maxmind'"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="country_source == 'none' or country_db_info or country_db_error">
+                                        The first download starts within a minute after
+                                        saving.
+                                    </div>
+                                    <field name="country_db_info"
+                                           invisible="not country_db_info"/>
+                                    <field name="country_db_path"
+                                           invisible="not country_db_path"/>
+                                    <field name="country_db_error"
+                                           class="text-danger"
+                                           invisible="not country_db_error"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="country_source == 'none'">
+                                        <button name="action_country_db_fetch"
+                                                type="object"
+                                                class="btn-link p-0 me-2"
+                                                string="Download Now"/>
+                                        <a href="https://db-ip.com" target="_blank"
+                                           invisible="country_source != 'dbip'">IP
+                                        Geolocation by DB-IP</a>
+                                        <span invisible="country_source != 'maxmind'">
+                                            Includes GeoLite Data created by MaxMind,
+                                            available from
+                                            <a href="https://www.maxmind.com"
+                                               target="_blank">maxmind.com</a>
+                                        </span>
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Alerts" name="alerts">
+                            <group>
+                                <group string="Watch critical changes">
+                                    <field name="watch_admins"
+                                           widget="boolean_toggle"/>
+                                    <field name="watch_api_keys"
+                                           widget="boolean_toggle"/>
+                                    <field name="watch_banks"
+                                           widget="boolean_toggle"/>
+                                    <field name="watch_automations"
+                                           widget="boolean_toggle"/>
+                                    <field name="watch_exports"
+                                           widget="boolean_toggle"/>
+                                    <field name="export_alert_rows"
+                                           invisible="not watch_exports"/>
+                                    <field name="watch_logins"
+                                           widget="boolean_toggle"/>
+                                    <field name="geoip_missing" invisible="1"/>
+                                    <div class="alert alert-warning mb-2" role="alert"
+                                         colspan="2"
+                                         invisible="not watch_logins or not geoip_missing or country_source != 'none'">
+                                        <b>Does nothing yet:</b> this server has no
+                                        country database. Choose one under
+                                        <i>Countries</i>.
+                                    </div>
+                                    <field name="check_leaked_passwords"
+                                           widget="boolean_toggle"/>
+                                </group>
+                                <group string="Alerts">
+                                    <field name="change_alert_level"/>
+                                    <div class="text-muted" colspan="2">
+                                        Alerts go to every
+                                        <button name="%(action_waf_alert_channel)d"
+                                                type="action" class="btn-link p-0"
+                                                string="alert channel"/>
+                                        (e-mail, ntfy, Mattermost, Slack, Google
+                                        Chat, webhook). Without an e-mail channel, all
+                                        administrators get the e-mails.
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Advanced" name="advanced">
+                            <group>
+                                <group string="Proxies">
+                                    <field name="trusted_proxies"/>
+                                    <div class="text-muted" colspan="2">
+                                        Your own web servers in front of Odoo, such as
+                                        nginx. Without them here, all visitors seem to
+                                        come from one address, and a block hits
+                                        everybody.
+                                    </div>
+                                </group>
+                                <group string="Inspection &amp; retention">
+                                    <field name="body_scan_max"
+                                           string="Inspect Body Up To (bytes)"/>
+                                    <field name="retention_days"
+                                           string="Keep Logs For (days)"/>
+                                </group>
+                            </group>
+                            <group>
+                                <group string="Live session control">
+                                    <field name="session_idle_minutes"/>
+                                </group>
+                                <group string="Security scan defaults">
+                                    <field name="scan_files" widget="boolean_toggle"/>
+                                    <field name="scan_attachments"
+                                           widget="boolean_toggle"/>
+                                </group>
+                            </group>
+                            <group>
+                                <group string="Recovery links"
+                                       groups="ow_shield.group_waf_manager">
+                                    <field name="recover_secret"
+                                           string="Signing Key" password="1"
+                                           readonly="1" copy="False"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>

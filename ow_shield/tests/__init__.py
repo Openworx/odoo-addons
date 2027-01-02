@@ -5,7 +5,10 @@ from . import test_sessions
 from . import test_access_rules
 from . import test_redaction
 from . import test_change_alerts
+from . import test_client_ip
 from . import test_blocklist
 from . import test_login_watch
 from . import test_probe
 from . import test_go_live
+from . import test_country_db
+from . import test_setup

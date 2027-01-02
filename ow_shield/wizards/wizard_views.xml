@@ -12,12 +12,19 @@
                     class="d-inline" readonly="1"/> day(s). A week shows more
                     of your normal traffic.
                 </div>
+                <div class="alert alert-danger" role="alert"
+                     invisible="not country_warning">
+                    <field name="country_warning" nolabel="1"/>
+                </div>
                 <div class="alert alert-warning" role="alert"
                      invisible="not employee_ip_count">
                     <b>Your own people would be blocked too.</b> Look at the
                     suggested addresses first.
                 </div>
-                <group>
+                <p invisible="request_count">
+                    Nothing in the traffic log would have been blocked.
+                </p>
+                <group invisible="not request_count">
                     <field name="days" invisible="few_days"/>
                     <field name="request_count"/>
                     <field name="ip_count"/>
@@ -52,8 +59,8 @@
                     Enforce, or it is allowed already.
                 </p>
                 <p class="text-muted" invisible="not line_ids">
-                    These addresses would be blocked in Enforce. Addresses an
-                    employee logged in from are selected. An allowed address
+                    These addresses would be blocked in Enforce. Public
+                    addresses an employee logged in from are selected. An allowed address
                     skips <b>every</b> rule: if one rule is wrong for
                     everybody, set that rule to Log instead.
                 </p>

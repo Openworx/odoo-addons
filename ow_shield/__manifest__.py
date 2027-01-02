@@ -12,7 +12,7 @@ healthcheck with an A-F grade and PDF report.
 Firewall
     * Enforces at the WSGI entry point, before routing/ORM: every request is
       inspected, including probes against routes with no database.
-    * IP allow/deny lists (CIDR), country allow/deny (maxmind GeoLite2,
+    * IP allow/deny lists (CIDR), country allow/deny (DB-IP or MaxMind,
       optional), rate-based auto-lockouts whose attack and login-failure
       counters are shared by every worker process, so the threshold means
       the same on 1 or 10 workers.
@@ -35,7 +35,7 @@ Firewall
       yourself out.
     * Brute-force protection on top of the core login cooldown: per-IP
       failure counters shared across workers, with automatic IP lockout
-      and recovery email; a successful login clears the counter.
+      and recovery email; the login of an employee clears the counter.
     * Scanners and floods: an address that asks for too many missing pages
       or sends too many requests is logged (default) or blocked for a while.
       Counted across all worker processes; logged-in employees and allowed
@@ -65,7 +65,7 @@ Critical changes & alerts
       automations with (suspicious) code and data exports, with who did it
       and from which address. What was rolled back is not reported.
     * Reports a backend login from a country that is new for that user, and
-      from two countries within two hours (needs the GeoLite2 database).
+      from two countries within two hours (needs a country database).
     * Optionally checks the password of administrators, when they log in,
       against the public data leaks of Have I Been Pwned (off by default).
     * Alert channels: e-mail, ntfy, Mattermost, Slack, Google Chat and
@@ -98,7 +98,8 @@ Design notes
       registry loading leaves a brief unguarded window after each restart).
     * No data leaves your server (rule updates are bundled, opt-in), except
       the alerts to the chat channels you add yourself. Public blocklists
-      are downloaded only when you switch one on; nothing is uploaded. The
+      and the country database (DB-IP or MaxMind) are downloaded only when you
+      switch them on; nothing about your visitors is uploaded. The
       leaked password check, off by default, sends the first 5 characters of
       a hash: never the password or who it belongs to.
     * The traffic log is sanitised at write time: credential values in
@@ -108,7 +109,7 @@ Design notes
       is a configured trusted proxy (default: localhost), so spoofed XFF
       headers from the internet are ignored.
 """,
-    "version": "19.0.1.3.0",
+    "version": "19.0.1.4.0",
     "category": "Security",
     "author": "Openworx",
     "website": "https://www.openworx.nl",
@@ -141,6 +142,7 @@ Design notes
         "views/waf_event_views.xml",
         "views/waf_alert_channel_views.xml",
         "wizards/wizard_views.xml",
+        "wizards/waf_setup_views.xml",
         "views/waf_config_views.xml",
         "views/waf_dashboard_views.xml",
         "views/menus.xml",
@@ -156,6 +158,7 @@ Design notes
         ],
     },
     "post_init_hook": "post_init_hook",
+    "uninstall_hook": "uninstall_hook",
     "application": True,
     "installable": True,
 }

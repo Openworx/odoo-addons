@@ -264,6 +264,23 @@ class TestFirewallHttp(HttpCase):
             lambda env: env["waf.ip.entry"].search_count(
                 [("network", "=like", "198.51.100.9%")])), 0)
 
+    def test_07b_scan_mail_shows_names_as_text(self):
+        scan = self.env["waf.scan"].create(
+            {"scan_files": False, "scan_attachments": False})
+
+        def checks(scan_, *args, **kwargs):
+            scan_._finding("critical", '<a href="https://evil.example">x</a>',
+                           "", "")
+        Config = type(self.env["waf.config"])
+        with patch.object(type(scan), "_run_checks", checks), \
+                patch.object(Config, "_notify_admins") as notify:
+            scan.action_run()
+        mail = notify.call_args.kwargs
+        self.assertNotIn("<a ", mail["body"])
+        self.assertIn("&lt;a href", mail["body"])
+        # _cron_alerts_flush only sends mails that start like this
+        self.assertTrue(mail["subject"].startswith("OW Shield: "))
+
     def test_07_healthcheck_scan_runs(self):
         scan = self.env["waf.scan"].create(
             {"scan_files": False, "scan_attachments": False})
@@ -3223,6 +3240,24 @@ class TestFirewallHttp(HttpCase):
                        "password": password}}).encode(),
             headers={"Content-Type": "application/json",
                      "X-Real-IP": ip})
+
+    def test_76b_many_fields_do_not_hide_the_target(self):
+        """Odoo reads every field, so the counters have to as well."""
+        junk = [("x%d" % i, "1") for i in range(40)]
+        text = "&".join("%s=%s" % pair for pair in junk)
+        self.assertEqual(middleware._kv_pairs(
+            text + "&login=Victim@example.nl")["login"], "victim@example.nl")
+        # names differ by case for Odoo: this decoy is not what it reads
+        self.assertEqual(middleware._kv_pairs(
+            "Login=decoy&login=victim&login=late")["login"], "victim")
+        body = "".join(
+            '--b\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'
+            % pair for pair in
+            [*junk, ("Login", "decoy"), ("login", "victim"),
+             ("login", "late")]) + "--b--\r\n"
+        self.assertEqual(middleware._multipart_fields(
+            body.encode(), "multipart/form-data; boundary=b")["login"],
+            "victim")
 
     def test_77_login_counter_inactive_when_waf_off(self):
         # review round 16 F02: mode "off" promised no counters (README

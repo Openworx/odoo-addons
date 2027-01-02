@@ -39,7 +39,7 @@ class WafRule(models.Model):
         [("log", "Log only"), ("block", "Block"),
          ("auto", "Block + counts toward lockout")],
         default="block", required=True)
-    severity = fields.Integer(default=3,
+    severity = fields.Integer(default=3, aggregator=None,
                               help="1 = informational, 5 = critical. Higher "
                                    "severity rules are evaluated first.")
     no_session = fields.Boolean(

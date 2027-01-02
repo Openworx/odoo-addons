@@ -17,6 +17,7 @@ access_waf_event_manager,waf.event manager,model_waf_event,group_waf_manager,1,0
 access_waf_alert_channel_manager,waf.alert.channel manager,model_waf_alert_channel,group_waf_manager,1,1,1,1
 access_waf_go_live_manager,waf.go.live manager,model_waf_go_live,group_waf_manager,1,1,1,1
 access_waf_go_live_rule_manager,waf.go.live.rule manager,model_waf_go_live_rule,group_waf_manager,1,1,1,1
+access_waf_setup_manager,waf.setup manager,model_waf_setup,group_waf_manager,1,1,1,1
 access_waf_allow_suggest_manager,waf.allow.suggest manager,model_waf_allow_suggest,group_waf_manager,1,1,1,1
 access_waf_allow_suggest_line_manager,waf.allow.suggest.line manager,model_waf_allow_suggest_line,group_waf_manager,1,1,1,1
 access_waf_alert_message_none,waf.alert.message deny-all,model_waf_alert_message,base.group_user,0,0,0,0

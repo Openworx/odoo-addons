@@ -3,16 +3,49 @@
 Web application firewall and security suite for Odoo. The full description is
 on the module page in Odoo (**Apps > OW Shield > Module Info**).
 
+## Setup
+
+**OW Shield > Configuration > Setup** asks five short questions: who gets the
+alerts, whether to allow your own address, which blocklists to log, what to
+watch at logins, and whether to remind you to go live. Nothing changes before
+you press **Finish**, and you can run it again later.
+
 ## From learning to live
 
 A new installation only logs. After about a week, open **OW Shield >
 Configuration > Settings**:
 
-1. **Suggest Allow List** shows the addresses that would be blocked. Those an
-   employee logged in from are selected. An allowed address skips every rule,
+1. **Suggest Allow List** shows the addresses that would be blocked. Public
+   addresses an employee logged in from are selected. An allowed address skips every rule,
    so keep the list short.
 2. **Go Live** shows how many requests would be blocked and by which rules,
    and switches to *Enforce*.
+
+## Country database
+
+The world map, **Country Mode** and **Logins From a New Country** need to know
+in which country an address is. Choose the source under **Settings > Countries**:
+
+| Choice | Account | Updated |
+|---|---|---|
+| Only the file set in odoo.conf (default) | - | By you: `geoip_country_db`, read again after a restart |
+| [DB-IP](https://db-ip.com) | None | Every month |
+| [MaxMind GeoLite2](https://www.maxmind.com/en/geolite2/signup) | Free: account ID and license key | Every week |
+
+- The download is a file of about 8 MB on the server, one for each Odoo
+  database: `<data_dir>/ow_shield/<database>/country.mmdb`. It is not in the
+  Odoo database or its backups. When it is missing, for example after a
+  restore on another server, it is downloaded again within a day, or at once
+  with **Download Now**.
+- Looking up an address happens on your server; no visitor address is sent.
+- Only OW Shield uses this file. Other parts of Odoo use the one in odoo.conf.
+- A failed download is tried again every day. The old file stays in use, and
+  after 7 days you get an alert.
+- Every firewall manager can read the MaxMind license key in Odoo.
+- OW Shield shows the credits that DB-IP and MaxMind ask for. Show them
+  yourself when you publish the country data elsewhere.
+- The settings and the Go Live window warn when Country Mode would block your
+  own address.
 
 ## Public blocklists
 
@@ -84,7 +117,7 @@ CrowdSec documentation and has not been tried with a real account.
 
 ## Scanners and floods
 
-**OW Shield > Configuration > Settings > Scanners and floods** watches for an
+**OW Shield > Configuration > Settings > Automatic Blocks** watches for an
 address that triggers no rule but behaves like a scanner:
 
 | Setting | Default | Meaning |
@@ -113,12 +146,12 @@ each worker process.
 
 ## Logins
 
-Under **Watch critical changes** in the same settings. Alerts go to **Logs >
+Under **Alerts** in the same settings. Alerts go to **Logs >
 Security Events**, and by e-mail and chat from the severity you chose.
 
 - **Logins From a New Country** (on): a user with backend access logs in from
-  a country they did not use in the past year. It needs the free MaxMind
-  GeoLite2 Country database. The first login of a user sets the starting
+  a country they did not use in the past year. It needs a
+  [country database](#country-database). The first login of a user sets the starting
   point. A VPN counts as the country it ends in.
 - **Leaked Administrator Passwords** (off): when an administrator logs in with
   a password, the server asks [Have I Been

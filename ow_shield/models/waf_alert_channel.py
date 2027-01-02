@@ -9,7 +9,7 @@ import requests
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
-from odoo.tools import email_normalize_all, plaintext2html
+from odoo.tools import email_normalize, plaintext2html
 
 from odoo.addons.base.models.ir_mail_server import MailDeliveryException
 
@@ -88,12 +88,22 @@ class WafAlertChannel(models.Model):
     last_sent = fields.Datetime(readonly=True, copy=False)
     last_error = fields.Char(readonly=True, copy=False)
 
+    @api.model
+    def _are_emails(self, text):
+        """Every part has to be an address: one that is silently skipped is
+        somebody who never gets an alert."""
+        parts = [part for part in re.split(r"[,;\n]", text or "")
+                 if part.strip()]
+        return bool(parts) and all(map(email_normalize, parts))
+
     @api.constrains("kind", "email")
     def _check_email(self):
         for channel in self:
             if channel.kind == "email" \
-                    and not email_normalize_all(channel.email or ""):
-                raise ValidationError(_("Enter a valid e-mail address."))
+                    and not self._are_emails(channel.email):
+                raise ValidationError(_(
+                    "Enter a valid e-mail address, or several separated by "
+                    "commas."))
 
     @api.constrains("kind", "url")
     def _check_url(self):
@@ -337,21 +347,27 @@ class WafAlertMessage(models.Model):
         """
         in_cron = bool(self.env.context.get("ir_cron_progress_id"))
         expired = fields.Datetime.now() - timedelta(hours=GIVE_UP_HOURS)
-        sent, failing = 0, set()
-        for message in self.search([], limit=BATCH):
+        sent, failing = 0, []
+        for _attempt in range(BATCH):
+            # searched again for each one: what waits for a dead channel must
+            # not take the places of messages for the others
+            message = self.search(
+                [("channel_id", "not in", failing)], limit=1)
+            if not message:
+                break
             channel = message.channel_id
-            if channel.id in failing:
-                continue
             try:
                 channel._post(message.title, message.body, message.severity)
             except DeliveryError as error:
                 channel.last_error = str(error)
                 _logger.warning("OW Shield: alert channel %s (%d): %s",
                                 channel.name, channel.id, error)
-                if not error.permanent:
-                    failing.add(channel.id)
-                if error.permanent or message.create_date < expired:
+                if error.permanent:
                     message.unlink()
+                else:
+                    failing.append(channel.id)
+                    self.search([("channel_id", "=", channel.id),
+                                 ("create_date", "<", expired)]).unlink()
             else:
                 channel.write({"last_sent": fields.Datetime.now(),
                                "last_error": False})

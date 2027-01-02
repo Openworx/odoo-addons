@@ -430,6 +430,35 @@ class TestAlertChannels(ChangeAlertCommon):
                 self.Message._flush_queue()
             self.assertEqual(len(self.Message.search([])), left)
 
+    def test_04b_dead_channel_does_not_hold_up_the_others(self):
+        self._queue(*["waiting %d" % i
+                      for i in range(waf_alert_channel.BATCH + 5)])
+        working = self.env["waf.alert.channel"].create({
+            "name": "Working", "kind": "webhook",
+            "url": "https://working.example.com/x"})
+        self._queue("urgent")
+
+        def post(url, **kwargs):
+            if url == HOOK:
+                raise requests.ConnectionError()
+            return MagicMock(status_code=200)
+
+        with patch.object(requests, "post", side_effect=post) as calls, \
+                self.assertLogs(waf_alert_channel.__name__):
+            self.assertEqual(self.Message._flush_queue(), 1)
+        self.assertEqual(calls.call_count, 2, "one timeout per dead channel")
+        self.assertTrue(working.last_sent)
+        self.assertEqual(self.Message.search([]).channel_id, self.channel)
+        # a day later: one run clears all that is too old
+        self.env.cr.execute("UPDATE waf_alert_message "
+                            "SET create_date = now() - interval '2 days'")
+        self.env.invalidate_all()
+        self._queue("new")
+        with patch.object(requests, "post", side_effect=post), \
+                self.assertLogs(waf_alert_channel.__name__):
+            self.Message._flush_queue()
+        self.assertEqual(self.Message.search([]).mapped("title"), ["new"])
+
     def test_05_test_button(self):
         with patch.object(requests, "post", return_value=MagicMock(
                 status_code=204)):
@@ -466,13 +495,16 @@ class TestAlertChannels(ChangeAlertCommon):
 
     def test_08_email_addresses_are_checked(self):
         Channel = self.env["waf.alert.channel"]
-        for email in (False, "", "nobody", "a@"):
+        for email in (False, "", "nobody", "a@",
+                      "a@example.com, b@example,com", "a@example.com; b@"):
             with self.subTest(email=email), \
                     self.assertRaises(ValidationError):
                 Channel.create({"name": "x", "email": email})
         with self.assertRaises(ValidationError):
             Channel.create({"name": "x", "kind": "slack"})
-        Channel.create({"name": "x", "email": "a@example.com, b@example.com"})
+        for email in ("a@example.com, b@example.com",
+                      "Anna <a@example.com>; b@example.com,"):
+            Channel.create({"name": "x", "email": email})
 
     def test_09_one_mail_per_email_channel(self):
         self.env["waf.alert.channel"].create([

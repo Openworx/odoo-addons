@@ -45,6 +45,21 @@ class WafIpEntry(models.Model):
             if normalized != rec.network:
                 rec.network = normalized
 
+    @api.model
+    def _allowed_networks(self):
+        return [ipaddress.ip_network(entry.network, strict=False)
+                for entry in self.search([
+                    ("kind", "=", "allow"), "|", ("expires", "=", False),
+                    ("expires", ">", fields.Datetime.now())])]
+
+    @api.model
+    def _is_allowed(self, ip):
+        try:
+            address = ipaddress.ip_address(ip or "")
+        except ValueError:
+            return False
+        return any(address in network for network in self._allowed_networks())
+
     def action_deactivate(self):
         self.write({"active": False})
         return True

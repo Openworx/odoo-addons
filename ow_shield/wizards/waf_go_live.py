@@ -16,6 +16,7 @@ class WafGoLive(models.TransientModel):
     employee_ip_count = fields.Integer(
         string="Used by Employees", readonly=True)
     few_days = fields.Boolean(readonly=True)
+    country_warning = fields.Char(readonly=True)
     rule_ids = fields.One2many("waf.go.live.rule", "wizard_id",
                                string="Most Frequent Rules", readonly=True)
 
@@ -34,6 +35,8 @@ class WafGoLive(models.TransientModel):
         vals.update({
             "days": days,
             "few_days": days < FEW_DAYS,
+            "country_warning": self.env["waf.config"].get_singleton()
+            .own_country_warning,
             "request_count": sum(rules.values()),
             "ip_count": len(ips),
             "employee_ip_count": len(Suggest._employees(list(ips))),

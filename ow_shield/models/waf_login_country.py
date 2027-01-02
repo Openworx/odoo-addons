@@ -14,11 +14,6 @@ KEEP = timedelta(days=365)
 REMIND_AFTER = timedelta(days=7)
 
 
-def _country_of(ip):
-    from ..core import middleware  # deferred: models <-> core cycle
-    return middleware._geo_country(ip)
-
-
 class WafLoginCountry(models.Model):
     _name = "waf.login.country"
     _description = "Country a User Logged In From"
@@ -42,7 +37,7 @@ class WafLoginCountry(models.Model):
                 [("user_id", "=", user.id), ("ip_address", "!=", False)],
                 ["ip_address"], ["last_activity:max"],
                 order="last_activity:max desc", limit=500):
-            code = _country_of(ip)
+            code = self.env["waf.config"]._country_of(ip)
             if code and seen:
                 last_seen.setdefault(code, seen)
         return self.create([
@@ -124,7 +119,7 @@ class ResUsers(models.Model):
         if user.share:
             return
         ip = self._waf_login_ip()
-        code = _country_of(ip) if cfg.watch_logins else None
+        code = self.env["waf.config"]._country_of(ip) if cfg.watch_logins else None
         if code:
             self.env["waf.login.country"].sudo()._note_login(user, code)
         # an API key and a directory (LDAP) password are not Odoo passwords

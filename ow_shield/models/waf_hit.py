@@ -10,8 +10,9 @@ class WafHit(models.Model):
     _order = "id desc"
 
     ref = fields.Char(index=True, readonly=True)
-    ip = fields.Char(index=True, readonly=True)
+    ip = fields.Char(string="IP", index=True, readonly=True)
     country = fields.Char(readonly=True)
+    country_source = fields.Char(compute="_compute_country_source")
     method = fields.Char(readonly=True)
     path = fields.Char(readonly=True)
     query = fields.Char(readonly=True)
@@ -20,7 +21,7 @@ class WafHit(models.Model):
                               ondelete="set null")
     rule_name = fields.Char(readonly=True)
     category = fields.Char(readonly=True)
-    severity = fields.Integer(readonly=True)
+    severity = fields.Integer(readonly=True, aggregator=None)
     kind = fields.Selection(
         [("ip", "IP entry"), ("blocklist", "Blocklist"),
          ("country", "Country"), ("rule", "Rule"),
@@ -35,6 +36,11 @@ class WafHit(models.Model):
     mode = fields.Selection([("learning", "Learning"), ("enforce", "Enforce")],
                             readonly=True)
     blocked = fields.Boolean(readonly=True, index=True)
+
+    def _compute_country_source(self):
+        # the publishers ask for a credit where their data is shown
+        self.country_source = \
+            self.env["waf.config"].get_singleton().country_source
 
     def _request_ip(self):
         self.ensure_one()

@@ -19,6 +19,31 @@
         </field>
     </record>
 
+    <!-- what a phone shows instead of the list -->
+    <record id="view_waf_event_kanban" model="ir.ui.view">
+        <field name="name">waf.event.kanban</field>
+        <field name="model">waf.event</field>
+        <field name="arch" type="xml">
+            <kanban create="0" edit="0" delete="0" default_order="id desc">
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between">
+                            <field name="name" class="fw-bold"/>
+                            <field name="severity" widget="badge"
+                                   decoration-danger="severity == 'critical'"
+                                   decoration-warning="severity == 'high'"/>
+                        </div>
+                        <div style="white-space: pre-line"><field name="detail"/></div>
+                        <div class="d-flex justify-content-between text-muted small">
+                            <field name="login"/>
+                            <field name="create_date"/>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
     <record id="view_waf_event_form" model="ir.ui.view">
         <field name="name">waf.event.form</field>
         <field name="model">waf.event</field>
@@ -73,7 +98,7 @@
     <record id="action_waf_event" model="ir.actions.act_window">
         <field name="name">Security Events</field>
         <field name="res_model">waf.event</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">list,kanban,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No critical changes yet</p>
             <p>New administrators and API keys, changed bank accounts,
