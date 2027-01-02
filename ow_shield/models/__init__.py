@@ -5,6 +5,7 @@ from . import waf_rule
 from . import waf_endpoint_policy
 from . import waf_exception
 from . import waf_ip_entry
+from . import waf_blocklist
 from . import waf_hit
 from . import waf_lockout
 from . import waf_login_hit

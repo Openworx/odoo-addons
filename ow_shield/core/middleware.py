@@ -66,6 +66,7 @@ _snaps = {}             # dbname -> (expiry_ts, snap or None)
 _FETCH_FAILED = object()  # _fetch_snapshot: read error, NOT "no policy"
 _snap_last_ok = {}      # dbname -> monotonic ts of last successful fetch
 _snap_fail_ts = {}      # dbname -> monotonic ts of last logged fetch failure
+_blocklists = {}        # (dbname, id) -> (version, compiled ranges)
 _db_by_host = {}        # host -> (expiry_ts, dbname or None, known db names)
 _uid_cache = {}         # dbname -> {uid: (expiry_ts, is_internal)}
 _counters = {}          # dbname -> {ip: deque}
@@ -301,6 +302,37 @@ def _host_dbs(host):
     return dbname, known
 
 
+def _fetch_blocklists(cr, dbname):
+    """Enabled public blocklists, compiled.
+
+    The networks are only read and parsed again when their version changed:
+    this runs every SNAP_TTL seconds in every worker.
+    """
+    # an old schema (module updated on disk, database not yet upgraded) has
+    # no such table: its existing policy must keep being served
+    cr.execute("SELECT to_regclass('waf_blocklist')")
+    if cr.fetchone()[0] is None:
+        return []
+    cr.execute(
+        "SELECT id, name, action, version FROM waf_blocklist "
+        "WHERE action != 'off' AND version IS NOT NULL")
+    result, live = [], set()
+    for list_id, name, action, version in cr.fetchall():
+        key = (dbname, list_id)
+        live.add(key)
+        cached = _blocklists.get(key)
+        if not cached or cached[0] != version:
+            cr.execute("SELECT networks FROM waf_blocklist WHERE id = %s",
+                       (list_id,))
+            cached = (version, engine.compile_networks(cr.fetchone()[0]))
+            _blocklists[key] = cached
+        result.append({"name": name, "action": action, "ranges": cached[1]})
+    for key in [k for k in list(_blocklists)
+                if k[0] == dbname and k not in live]:
+        _blocklists.pop(key, None)
+    return result
+
+
 def _fetch_snapshot(dbname):
     """Load & compile the per-DB policy with plain SQL (no ORM on hot path).
 
@@ -410,7 +442,9 @@ def _fetch_snapshot(dbname):
             config["master"] = master
             return engine.build_snapshot(config, rules, ips,
                                          policies=policies,
-                                         exceptions=exceptions)
+                                         exceptions=exceptions,
+                                         blocklists=_fetch_blocklists(
+                                             cr, dbname))
     except Exception:
         # everything reaching THIS handler (pool outage, connection died
         # mid-cursor, half-applied upgrade) is a read FAILURE -- it must
@@ -1385,6 +1419,23 @@ def _recent_network_alert(dbname, network):
     return False
 
 
+_listed_seen = {}         # (dbname, ip) -> last log-only blocklist note ts
+
+
+def _listed_note_recent(dbname, ip):
+    """True (suppress) if this address was already logged for a log-only
+    blocklist inside the window: one page view is dozens of requests."""
+    key = (dbname, ip)
+    now = time.monotonic()
+    last = _listed_seen.get(key)
+    if last is not None and now - last < ALERT_WINDOW:
+        return True
+    if len(_listed_seen) > 10000:
+        _listed_seen.clear()
+    _listed_seen[key] = now
+    return False
+
+
 _overflow_seen = {}       # (dbname, ip) -> last partial-inspection note ts
 
 
@@ -1710,6 +1761,14 @@ def _pre_db_guard(environ, start_response):
                     _buffer_hit(dbname, req, decision, snap, None)
                     return lambda e, sr: _blocked_response(
                         decision["ref"], e, sr)
+            listed = engine.match_blocklist(snap, ip_obj)
+            if listed and listed["action"] == "block" \
+                    and snap["mode"] == "enforce":
+                decision = engine.blocklist_decision(listed)
+                decision["blocked"] = True
+                _buffer_hit(dbname, req, decision, snap, None)
+                return lambda e, sr: _blocked_response(
+                    decision["ref"], e, sr)
         pol = None
         for p in snap["policies"]:
             if not p["apply_pre_db"] or not p["regex"].search(norm_path):
@@ -1794,6 +1853,12 @@ def guard(self, environ, start_response, original_call):
             _buffer_hit(dbname, req, decision, snap, country)
             return None
         decision = engine.evaluate(snap, req, counters=counters, country=country)
+        if snap.get("blocklists"):
+            listed = engine.match_blocklist(snap, iputil.parse_ip(req["ip"]))
+            if listed and listed["action"] == "log" \
+                    and not _listed_note_recent(dbname, req["ip"]):
+                _buffer_hit(dbname, req, engine.blocklist_decision(listed),
+                            snap, country)
         if req.get("body_overflow") and not _overflow_note_recent(
                 dbname, req["ip"] or "?"):
             # the capture cap truncated a body type we DO inspect
@@ -1971,6 +2036,8 @@ def install():
 
 def reset_caches():
     _snaps.clear()
+    _blocklists.clear()
+    _listed_seen.clear()
     _db_by_host.clear()
     _uid_cache.clear()
     _counters.clear()

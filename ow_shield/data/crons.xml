@@ -36,6 +36,19 @@
         <field name="user_id" ref="base.user_root"/>
     </record>
 
+    <!-- Checks often, downloads seldom: the model fetches each list at the
+         interval set on it, never more than once an hour. -->
+    <record id="ir_cron_waf_blocklist" model="ir.cron">
+        <field name="name">OW Shield: refresh blocklists that are due</field>
+        <field name="model_id" ref="model_waf_blocklist"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_refresh()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
+
     <record id="ir_cron_waf_scan" model="ir.cron">
         <field name="name">OW Shield: weekly security scan</field>
         <field name="model_id" ref="model_waf_scan"/>

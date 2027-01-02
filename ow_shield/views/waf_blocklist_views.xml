@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_waf_blocklist_list" model="ir.ui.view">
+        <field name="name">waf.blocklist.list</field>
+        <field name="model">waf.blocklist</field>
+        <field name="arch" type="xml">
+            <list decoration-danger="last_error">
+                <field name="name" width="170px"/>
+                <field name="action" widget="badge"
+                       decoration-danger="action == 'block'"
+                       decoration-info="action == 'log'"/>
+                <field name="network_count"/>
+                <field name="last_update"/>
+                <field name="last_error"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_waf_blocklist_form" model="ir.ui.view">
+        <field name="name">waf.blocklist.form</field>
+        <field name="model">waf.blocklist</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <button name="action_fetch_now" type="object"
+                            string="Test &amp; Fetch Now" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <field name="is_shipped" invisible="1"/>
+                        <label for="name"/>
+                        <h1><field name="name" readonly="is_shipped"
+                                   placeholder="e.g. My blocklist"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="action" widget="radio"/>
+                            <field name="url" widget="url" readonly="is_shipped"
+                                   placeholder="https://"/>
+                            <field name="refresh_hours"/>
+                            <field name="notice" invisible="not notice"/>
+                        </group>
+                        <group>
+                            <field name="network_count"/>
+                            <field name="last_update"/>
+                            <field name="last_check"/>
+                            <field name="last_error" invisible="not last_error"/>
+                        </group>
+                    </group>
+                    <p class="text-muted">
+                        Start with Log only and look in the traffic log who
+                        would be refused. Block works when the firewall mode
+                        is Enforce. When a refresh fails, the
+                        last good version stays in use.
+                        Entries under Block &amp; Allow List that allow an
+                        address always win.
+                    </p>
+                    <p class="text-muted" invisible="is_shipped">
+                        Your own list is a text file with one address or
+                        network per line; text after # or ; is ignored. Check
+                        the terms of the publisher: some lists are not free
+                        for companies or limit how often you may fetch them.
+                    </p>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_waf_blocklist" model="ir.actions.act_window">
+        <field name="name">Public Blocklists</field>
+        <field name="res_model">waf.blocklist</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -14,6 +14,7 @@ Three protection layers feed one decision stream:
   to log-only, scoped by rule/policy, route, method and parsed RPC field,
   with reason and expiry.
 """
+import bisect
 import hashlib
 import ipaddress
 import re
@@ -172,7 +173,58 @@ def compile_exception(row):
     }
 
 
-def build_snapshot(config, rules, ip_entries, policies=(), exceptions=()):
+def compile_networks(text):
+    """Sorted, disjoint address ranges per IP version from one CIDR per line.
+
+    A public list holds thousands of networks: a binary search keeps the
+    lookup in microseconds where walking the networks takes milliseconds.
+    """
+    nets = {4: [], 6: []}
+    for line in (text or "").splitlines():
+        try:
+            net = ipaddress.ip_network(line.strip())
+        except ValueError:
+            continue  # validated on refresh; skip broken at runtime
+        nets[net.version].append(net)
+    ranges = {}
+    for version, items in nets.items():
+        merged = sorted(ipaddress.collapse_addresses(items))
+        ranges[version] = ([int(n.network_address) for n in merged],
+                           [int(n.broadcast_address) for n in merged])
+    return ranges
+
+
+def match_blocklist(snap, ip_obj):
+    """The enabled blocklist holding this address, or None.
+
+    Allow entries and trusted proxies always win: a proxy address only gets
+    here when it did not name its client, and refusing it would take down the
+    whole site. Blocking lists come first in the snapshot, so an address on
+    two lists gets the strictest verdict.
+    """
+    if ip_obj is None:
+        return None
+    value = int(ip_obj)
+    for blocklist in snap.get("blocklists", ()):
+        starts, ends = blocklist["ranges"][ip_obj.version]
+        pos = bisect.bisect_right(starts, value) - 1
+        if pos >= 0 and value <= ends[pos]:
+            if iputil.in_any(ip_obj, snap["trusted_networks"]) or any(
+                    ip_obj in net for net, _id, _r in snap["allow_entries"]):
+                return None
+            return blocklist
+    return None
+
+
+def blocklist_decision(blocklist):
+    return {
+        "kind": "blocklist", "action": blocklist["action"], "severity": 4,
+        "rule_name": "listed in %s" % blocklist["name"], "rule_id": None,
+    }
+
+
+def build_snapshot(config, rules, ip_entries, policies=(), exceptions=(),
+                   blocklists=()):
     """Assemble the fast-path snapshot. Failures upstream must fail-open."""
     trusted = iputil.parse_cidrs(config.get("trusted_proxies"))
     allow, deny = [], []
@@ -231,6 +283,7 @@ def build_snapshot(config, rules, ip_entries, policies=(), exceptions=()):
         "trusted_networks": trusted,
         "allow_entries": allow,
         "deny_entries": deny,
+        "blocklists": sorted(blocklists, key=lambda b: b["action"] != "block"),
         "country_mode": config.get("country_mode") or "off",
         "country_codes": countries,
         "rules": compiled,
@@ -451,6 +504,12 @@ def evaluate(snap, req, counters=None, country=None):
                     "rule_name": f"blocked ip ({reason})" if reason else "blocked ip",
                     "rule_id": None,
                 }
+
+        # log-only lists must not end the evaluation: a listed address that
+        # also attacks still has to hit the rules. The middleware logs them.
+        listed = match_blocklist(snap, ip_obj)
+        if listed and listed["action"] == "block":
+            return blocklist_decision(listed)
 
         # country gate (only meaningful when a geo database is configured)
         mode = snap["country_mode"]
