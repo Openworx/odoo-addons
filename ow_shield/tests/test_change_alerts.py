@@ -6,6 +6,7 @@ import requests
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.base.models.ir_mail_server import MailDeliveryException
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
 
 from ..models import waf_alert_channel, waf_event
@@ -21,13 +22,15 @@ class ChangeAlertCommon(TransactionCase):
         cls.env.cr.flush()       # leftovers of the class setup
         cls.cfg = cls.env["waf.config"].get_singleton()
         cls.cfg.write({
-            "alert_email": "secops@example.com", "change_alert_level": "high",
+            "change_alert_level": "high",
             "export_alert_rows": 1000, "watch_admins": True,
             "watch_api_keys": True, "watch_banks": True,
             "watch_automations": True, "watch_exports": True})
         cls.Event = cls.env["waf.event"]
         cls.Message = cls.env["waf.alert.message"]
         cls.env["waf.alert.channel"].search([]).unlink()
+        cls.mail_channel = cls.env["waf.alert.channel"].create({
+            "name": "Mail", "kind": "email", "email": "secops@example.com"})
         cls.channel = cls.env["waf.alert.channel"].create({
             "name": "Ops", "kind": "mattermost", "url": HOOK})
         cls.env.cr.flush()
@@ -230,14 +233,20 @@ class TestCriticalChanges(ChangeAlertCommon):
         self.cfg.mode = "enforce"
         self.env.cr.flush()
         self.Message.search([]).unlink()
-        self.cfg.write({"mode": "learning",
-                        "alert_email": "attacker@example.com"})
+        self.cfg.mode = "learning"
         mail = self.env["mail.mail"].search(
             [("subject", "=", "OW Shield: Protection settings changed")],
             order="id desc", limit=1)
         self.assertEqual(mail.email_to, "secops@example.com")
         self.assertIn("Firewall no longer blocks", mail.body_html)
         self.assertEqual(len(self.Message.search([])), 1)
+        self.mail_channel.email = "attacker@example.com"
+        mail = self.env["mail.mail"].search(
+            [("subject", "=", "OW Shield: Protection settings changed")],
+            order="id desc", limit=1)
+        self.assertEqual(mail.email_to, "secops@example.com")
+        self.assertIn("now posts elsewhere: Mail", mail.body_html)
+        self.Message.search([])[1:].unlink()
         # the announcement still leaves through the channel being closed
         self.channel.active = False
         self.assertEqual(len(self.Message.search([])), 2)
@@ -347,6 +356,25 @@ class TestAlertChannels(ChangeAlertCommon):
                 kind, "https://chat.example.com/t", "T", evil)
             self.assertNotIn("http://evil", json.dumps(data), kind)
 
+    def test_12_webhook(self):
+        url, data, headers = self._payload(
+            "webhook", HOOK, "Titel é", "<b> & http://x", token=" tk_2 ")
+        self.assertEqual(url, HOOK)
+        self.assertEqual(data, {
+            "source": "ow_shield", "database": self.env.cr.dbname,
+            "url": self.env["ir.config_parameter"].sudo().get_param(
+                "web.base.url"),
+            "severity": "critical", "title": "Titel é",
+            "message": "<b> & http://x"})
+        self.assertEqual(headers, {"Authorization": "Bearer tk_2"})
+        _u, _d, headers = self._payload("webhook", HOOK, "T", "")
+        self.assertEqual(headers, {})
+        # a token left behind by another kind never goes to a chat service
+        _u, _d, headers = self._payload("slack", HOOK, "T", "", token="tk_3")
+        self.assertEqual(headers, {})
+        with self.assertRaises(ValidationError):
+            self._payload("webhook", "ftp://example.com/x", "T", "")
+
     def test_02_url_validation(self):
         for kind, url in (("ntfy", "https://ntfy.sh"),
                           ("ntfy", "ntfy.sh/topic"),
@@ -431,6 +459,65 @@ class TestAlertChannels(ChangeAlertCommon):
         self.assertIn("waf_&lt;b&gt;x", mail.body_html)
         self.assertGreater(self.env["ir.cron.trigger"].search_count(
             [("cron_id", "=", cron.id)]), before, "delivered soon")
+
+    def _mail_to(self, subject="OW Shield: x"):
+        return self.env["mail.mail"].search(
+            [("subject", "=", subject)], order="id").mapped("email_to")
+
+    def test_08_email_addresses_are_checked(self):
+        Channel = self.env["waf.alert.channel"]
+        for email in (False, "", "nobody", "a@"):
+            with self.subTest(email=email), \
+                    self.assertRaises(ValidationError):
+                Channel.create({"name": "x", "email": email})
+        with self.assertRaises(ValidationError):
+            Channel.create({"name": "x", "kind": "slack"})
+        Channel.create({"name": "x", "email": "a@example.com, b@example.com"})
+
+    def test_09_one_mail_per_email_channel(self):
+        self.env["waf.alert.channel"].create([
+            {"name": "Two", "email": "two@example.com"},
+            {"name": "Off", "email": "off@example.com", "active": False}])
+        self.Message.search([]).unlink()
+        # the list of channels shows archived ones too
+        self.cfg.with_context(active_test=False)._notify_admins(
+            subject="OW Shield: x", body="<p>x</p>", chat="x")
+        self.assertEqual(sorted(self._mail_to()),
+                         ["secops@example.com", "two@example.com"])
+        self.assertEqual(self.Message.search([]).channel_id, self.channel,
+                         "the chat queue holds no e-mail")
+
+    def test_10_without_email_channel_all_administrators(self):
+        admin = new_test_user(self.env, "waf_mail_admin",
+                              groups="base.group_system",
+                              email="admin-x@example.com")
+        self.mail_channel.active = False
+        self.cfg._notify_admins(subject="OW Shield: x", body="<p>x</p>")
+        self.assertEqual(len(self._mail_to()), 1)
+        self.assertIn(admin.email, self._mail_to()[0])
+        # and they hear it when that ends
+        self.Event.search([]).unlink()
+        self.env["mail.mail"].search([]).unlink()
+        self.mail_channel.active = True
+        self.assertIn("no longer go to all administrators",
+                      self._events("shield").detail)
+        self.assertIn(admin.email, self._mail_to(
+            "OW Shield: Protection settings changed")[0])
+
+    def test_11_email_test_button(self):
+        action = self.mail_channel.action_send_test()
+        self.assertEqual(action["params"]["type"], "success",
+                         action["params"]["message"])
+        before = self.env["mail.mail"].search_count([])
+        for error in (MailDeliveryException("No connection", "x"),
+                      OSError("No connection")):
+            with patch.object(type(self.env["mail.mail"]), "send",
+                              side_effect=error):
+                action = self.mail_channel.action_send_test()
+            self.assertEqual(action["params"]["type"], "danger")
+            self.assertIn("No connection", self.mail_channel.last_error)
+        self.assertEqual(self.env["mail.mail"].search_count([]), before,
+                         "a failed test is not sent later")
 
     def test_07_no_recovery_link_in_chat(self):
         self.cfg._notify_admins(

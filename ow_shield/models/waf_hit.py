@@ -25,6 +25,7 @@ class WafHit(models.Model):
         [("ip", "IP entry"), ("blocklist", "Blocklist"),
          ("country", "Country"), ("rule", "Rule"),
          ("endpoint", "Endpoint policy"),
+         ("behaviour", "Scanning or flooding"),
          ("master", "Master password"),
          ("recovery", "Recovery"),
          ("body", "Body coverage")],

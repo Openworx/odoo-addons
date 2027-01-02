@@ -352,7 +352,7 @@ def _fetch_snapshot(dbname):
                 cr.execute(
                     "SELECT id, mode, trusted_proxies, country_mode, body_scan_max, "
                     "auto_lockout_enabled, auto_lockout_max, auto_lockout_window, "
-                    "auto_lockout_minutes, alert_email, recover_secret "
+                    "auto_lockout_minutes, recover_secret "
                     "FROM waf_config ORDER BY id LIMIT 1"
                 )
             except Exception as exc:
@@ -372,7 +372,7 @@ def _fetch_snapshot(dbname):
                 "country_mode": row[3] or "off", "body_scan_max": row[4] or 65536,
                 "auto_lockout_enabled": row[5], "auto_lockout_max": row[6],
                 "auto_lockout_window": row[7], "auto_lockout_minutes": row[8],
-                "alert_email": row[9], "recover_secret": row[10] or "",
+                "recover_secret": row[9] or "",
                 "country_codes": [],
             }
             if config["country_mode"] != "off":
@@ -424,6 +424,20 @@ def _fetch_snapshot(dbname):
                               "minutes": m[3]}
             except Exception:
                 cr.rollback()  # 42703 undefined_column on an old schema
+            # same separate, separately-failing read: off where the columns
+            # do not exist yet
+            try:
+                cr.execute(
+                    "SELECT probe_action, probe_max, probe_window, flood_max, "
+                    "probe_minutes FROM waf_config WHERE id = %s", (row[0],))
+                p = cr.fetchone()
+                if p and p[0] in ("log", "block"):
+                    config["probe"] = {
+                        "action": p[0], "max": p[1] or 0,
+                        "window": (p[2] or 5) * 60, "flood_max": p[3] or 0,
+                        "minutes": p[4] or 60}
+            except Exception:
+                cr.rollback()
             cr.execute(
                 "SELECT x.id, x.rule_id, r.code, x.policy_id, e.code, "
                 "x.route_re, x.methods, x.param, x.reason, "
@@ -493,11 +507,8 @@ def _get_snapshot(dbname):
 _geo = {"resolved": False, "reader": None}
 
 
-def _geo_country(ip):
-    # Attribution runs whenever a GeoIP database is present, independent
-    # of country_mode: enforcing the country lists stays gated in
-    # engine.evaluate, but the dashboard world map needs the data even
-    # when country blocking is off.
+def _geo_reader():
+    """The country database, or None when the server has none."""
     if not _geo["resolved"]:
         try:
             from odoo.http import root
@@ -505,10 +516,19 @@ def _geo_country(ip):
         except Exception:
             _geo["reader"] = None
         _geo["resolved"] = True
-    if _geo["reader"] is None or not ip:
+    return _geo["reader"]
+
+
+def _geo_country(ip):
+    # Attribution runs whenever a GeoIP database is present, independent
+    # of country_mode: enforcing the country lists stays gated in
+    # engine.evaluate, but the dashboard world map needs the data even
+    # when country blocking is off.
+    reader = _geo_reader()
+    if reader is None or not ip:
         return None
     try:
-        return getattr(_geo["reader"].country(ip).country, "iso_code", None)
+        return getattr(reader.country(ip).country, "iso_code", None)
     except Exception:
         return None
 
@@ -1475,15 +1495,15 @@ _COUNTER_UPDATE = """
                     hits = CASE
                         WHEN {t}.window_start
                              <= %(now)s - make_interval(secs => %(window)s)
-                        THEN 1
-                        ELSE {t}.hits + 1
+                        THEN %(n)s
+                        ELSE {t}.hits + %(n)s
                     END
                 WHERE {t}.network = %(net)s
                 RETURNING hits
 """
 _COUNTER_INSERT = """
                 INSERT INTO {t} (network, window_start, hits)
-                VALUES (%(net)s, %(now)s, 1)
+                VALUES (%(net)s, %(now)s, %(n)s)
                 ON CONFLICT (network) DO NOTHING
                 RETURNING hits
 """
@@ -1504,8 +1524,8 @@ def _bump_counter(cr, table, params):
     return row[0] if row else None
 
 
-def _bump_lockout(dbname, network, window, table="waf_lockout_hit"):
-    """Atomically add one hit to a per-network counter IN THE DB.
+def _bump_lockout(dbname, network, window, table="waf_lockout_hit", n=1):
+    """Atomically add one hit (or ``n``) to a per-network counter IN THE DB.
 
     Two counters share this machinery, never each other's rows:
     waf_lockout_hit credits rule-matched attack signatures, waf_login_hit
@@ -1538,7 +1558,8 @@ def _bump_lockout(dbname, network, window, table="waf_lockout_hit"):
         prune = time.monotonic() - _prune_ts.get(table, 0.0) > LOCKOUT_PRUNE_EVERY
         with db_connect(dbname).cursor() as cr:
             cr.rollback()  # fresh transaction (see _fetch_snapshot)
-            params = {"net": network, "now": now, "window": window}
+            params = {"net": network, "now": now, "window": window,
+                      "n": n}
             hits = None
             for attempt in range(4):
                 try:
@@ -1665,6 +1686,101 @@ def _apply_lockout(dbname, req, decision, snap, environ,
         # DB-crediting) the very network it blocked. Other workers pick
         # the entry up within SNAP_TTL on their own.
         _snaps.pop(dbname, None)
+
+
+# ------------------------------------------------- scanners and floods
+
+# what a browser fetches by itself while it shows one page
+_ASSET_RE = re.compile(
+    r"^/(?:[^/]+/static/|web/(?:image|assets|content)(?:/|$)"
+    r"|websocket(?:/|$)|favicon\.ico$)")
+_PROBE_KEY = "ow_shield.probe"      # environ slot; no header can set it
+FLOOD_WINDOW = 60                   # seconds
+FLOOD_BATCH = 20
+_flood = {}                         # (dbname, ip) -> [first ts, requests]
+
+
+def _probe_counts(dbname, req, snap):
+    """Does this request count as behaviour of its address?"""
+    if not snap.get("probe") or not req["ip"] \
+            or _ASSET_RE.match(req["path"]):
+        return False
+    if req.get("uid") and _internal_uid(dbname, req["uid"]):
+        return False
+    ip_obj = iputil.parse_ip(req["ip"])
+    # a proxy that does not name its client stands for every visitor
+    return ip_obj is not None \
+        and not iputil.in_any(ip_obj, snap["trusted_networks"]) \
+        and not any(ip_obj in net for net, _id, _r in snap["allow_entries"])
+
+
+def _probe_bump(dbname, req, snap, environ, country, key, window, limit,
+                label, n=1):
+    """Add to the shared counter; log or block once it passes the limit."""
+    probe = snap["probe"]
+    key = "%s:%s" % (key, req["ip"])
+    hits = _bump_lockout(dbname, key, window, table="waf_rate_hit", n=n)
+    if hits is None or hits <= limit:
+        return
+    block = probe["action"] == "block" and snap["mode"] == "enforce"
+    if not block and hits - n > limit:
+        return      # already logged in this window
+    decision = {
+        "kind": "behaviour", "action": probe["action"], "severity": 3,
+        "rule_id": None, "category": "behaviour", "blocked": False,
+        "rule_name": "%s (%d in %d min)" % (label, hits, window // 60),
+        "rate_hits": hits,
+    }
+    _buffer_hit(dbname, req, decision, snap, country)
+    if block:
+        _apply_lockout(dbname, req, decision, snap, environ,
+                       counter_table="waf_rate_hit", counter_key=key,
+                       minutes=probe["minutes"])
+
+
+def _watch_request(dbname, req, snap, environ, country):
+    """Count one request, and let _watch_response see how it ends.
+
+    The database is touched once per batch: an ordinary visitor never gets
+    that far, so a quiet site pays one dictionary lookup per request.
+    """
+    if not _probe_counts(dbname, req, snap):
+        return
+    limit = snap["probe"]["flood_max"]
+    if limit:
+        key = (dbname, req["ip"])
+        now = time.monotonic()
+        seen = _flood.get(key)
+        if seen is None or now - seen[0] > FLOOD_WINDOW:
+            if len(_flood) > 10000:
+                _flood.clear()
+            seen = _flood[key] = [now, 0]
+        seen[1] += 1
+        # small steps for a low limit: each worker holds back one batch
+        batch = max(1, min(FLOOD_BATCH, limit // 10))
+        if seen[1] >= batch:
+            _flood.pop(key, None)
+            _probe_bump(dbname, req, snap, environ, country, "flood",
+                        FLOOD_WINDOW, limit, "too many requests", n=batch)
+    if snap["probe"]["max"]:
+        environ[_PROBE_KEY] = (dbname, req, snap, country)
+
+
+def _watch_response(probe, status, environ):
+    """Count a page that does not exist."""
+    global _last_error_ts
+    if not status.startswith("404"):
+        return
+    try:
+        dbname, req, snap, country = probe
+        _probe_bump(dbname, req, snap, environ, country, "missing",
+                    snap["probe"]["window"], snap["probe"]["max"],
+                    "too many missing pages")
+    except Exception:
+        now = time.monotonic()
+        if now - _last_error_ts > 30:
+            _last_error_ts = now
+            _logger.exception("WAF: could not count a missing page")
 
 
 _JSON_PATHS = ("/jsonrpc", "/web/dataset", "/xmlrpc/", "/web/service",
@@ -1876,6 +1992,8 @@ def guard(self, environ, start_response, original_call):
                 "rule_name": "body exceeds scan cap: partial inspection",
                 "category": "coverage", "blocked": False,
             }, snap, country)
+        if not decision or decision["action"] != "block":
+            _watch_request(dbname, req, snap, environ, country)
         if not decision:
             return None
         if (decision.get("lockout_credit") and req["ip"]
@@ -2016,7 +2134,19 @@ def install():
             handled = guard(app_self, environ, start_response, original)
             if handled is not None:
                 return handled(environ, start_response)
-            return original(app_self, environ, start_response)
+            probe = environ.pop(_PROBE_KEY, None)
+            if probe is None:
+                return original(app_self, environ, start_response)
+            seen = []
+
+            def watched_start_response(status, *args, **kwargs):
+                seen[:] = [status]
+                return start_response(status, *args, **kwargs)
+
+            result = original(app_self, environ, watched_start_response)
+            if seen:
+                _watch_response(probe, seen[0], environ)
+            return result
         finally:
             masterbp.end_request()
 
@@ -2038,6 +2168,7 @@ def reset_caches():
     _snaps.clear()
     _blocklists.clear()
     _listed_seen.clear()
+    _flood.clear()
     _db_by_host.clear()
     _uid_cache.clear()
     _counters.clear()

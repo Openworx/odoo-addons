@@ -71,6 +71,8 @@ class WafEvent(models.Model):
          ("bank", "Bank account"),
          ("automation", "Automation"),
          ("export", "Data export"),
+         ("login", "Login"),
+         ("password", "Leaked password"),
          ("shield", "OW Shield settings")],
         required=True, readonly=True, index=True)
     severity = fields.Selection(

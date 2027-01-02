@@ -45,12 +45,24 @@
                                    string="Live Sessions"/>
                         </button>
                     </div>
+                    <widget name="web_ribbon" title="Learning"
+                            bg_color="text-bg-warning"
+                            tooltip="Matching requests are logged, not blocked"
+                            invisible="mode != 'learning'"/>
                     <div invisible="mode != 'learning'"
                          class="alert alert-warning o_waf_mode-banner mb-3"
                          role="alert">
-                        <b>Learning mode:</b> matching requests are logged but
-                        <b>not blocked</b>. Review the traffic log for a few
-                        days, then switch to <b>Enforce</b>.
+                        <p>
+                            <b>Learning mode:</b> matching requests are logged
+                            but <b>not blocked</b>. Review the traffic log for
+                            a few days, then go live.
+                        </p>
+                        <button name="action_go_live" type="object"
+                                string="Go Live" icon="fa-rocket"
+                                class="btn btn-warning me-2"/>
+                        <button name="action_suggest_allow" type="object"
+                                string="Suggest Allow List" icon="fa-list"
+                                class="btn btn-secondary"/>
                     </div>
                     <div invisible="mode != 'enforce'"
                          class="alert alert-success o_waf_mode-banner mb-3"
@@ -70,6 +82,15 @@
                             <field name="country_mode"/>
                             <field name="country_ids" widget="many2many_tags"
                                    invisible="country_mode == 'off'"/>
+                            <div class="alert alert-warning mb-2" role="alert"
+                                 colspan="2"
+                                 invisible="country_mode == 'off' or not geoip_missing">
+                                <b>Does nothing yet:</b> this server has no
+                                country database. Put the free MaxMind
+                                <i>GeoLite2-Country.mmdb</i> on the server, set
+                                <code>geoip_country_db</code> in odoo.conf to
+                                its path and restart Odoo.
+                            </div>
                         </group>
                         <group string="Inspection &amp; retention">
                             <field name="body_scan_max"/>
@@ -90,17 +111,31 @@
                                    widget="boolean_toggle"/>
                             <field name="export_alert_rows"
                                    invisible="not watch_exports"/>
+                            <field name="watch_logins"
+                                   widget="boolean_toggle"/>
+                            <field name="geoip_missing" invisible="1"/>
+                            <div class="alert alert-warning mb-2" role="alert"
+                                 colspan="2"
+                                 invisible="not watch_logins or not geoip_missing">
+                                <b>Does nothing yet:</b> this server has no
+                                country database. Put the free MaxMind
+                                <i>GeoLite2-Country.mmdb</i> on the server, set
+                                <code>geoip_country_db</code> in odoo.conf to
+                                its path and restart Odoo.
+                            </div>
+                            <field name="check_leaked_passwords"
+                                   widget="boolean_toggle"/>
                         </group>
                         <group string="Alerts">
-                            <field name="alert_email"
-                                   placeholder="secops@example.com"/>
                             <field name="change_alert_level"/>
                             <div class="text-muted" colspan="2">
-                                Alerts also go to every
+                                Alerts go to every
                                 <button name="%(action_waf_alert_channel)d"
                                         type="action" class="btn-link p-0"
                                         string="alert channel"/>
-                                (ntfy, Mattermost, Slack, Google Chat).
+                                (e-mail, ntfy, Mattermost, Slack, Google
+                                Chat, webhook). Without an e-mail channel, all
+                                administrators get the e-mails.
                             </div>
                         </group>
                     </group>
@@ -124,6 +159,19 @@
                                    invisible="not login_fail_enabled"/>
                             <field name="login_fail_minutes"
                                    invisible="not login_fail_enabled"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Scanners and floods">
+                            <field name="probe_action" string="Action"/>
+                            <field name="probe_max"
+                                   invisible="probe_action == 'off'"/>
+                            <field name="probe_window"
+                                   invisible="probe_action == 'off'"/>
+                            <field name="flood_max"
+                                   invisible="probe_action == 'off'"/>
+                            <field name="probe_minutes"
+                                   invisible="probe_action != 'block'"/>
                         </group>
                     </group>
                     <group string="Database master password"

@@ -18,7 +18,7 @@ class TestCounterModelAccess(TransactionCase):
     """
 
     COUNTERS = ("waf.lockout.hit", "waf.login.hit", "waf.rate.hit",
-                "waf.master.hit")
+                "waf.master.hit", "waf.login.country")
 
     def _mk(self, login, groups):
         return self.env["res.users"].create({

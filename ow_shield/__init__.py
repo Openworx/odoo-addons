@@ -5,6 +5,7 @@ _logger = logging.getLogger(__name__)
 from . import core
 from . import models
 from . import controllers
+from . import wizards
 # do NOT import .tests here: odoo.tests.loader imports this package
 # itself when running tests, and importing it on every boot pollutes
 # production logs ("Importing test framework" ERROR)

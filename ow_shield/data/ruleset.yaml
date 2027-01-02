@@ -16,7 +16,7 @@ rules:
     severity: 5
     action: block
     no_session: false
-    pattern: '(nikto|sqlmap|nmap|masscan|dirbuster|gobuster|wfuzz|wpscan|joomscan|acunetix|nessus|openvas|w3af|arachni|havij|bsqlbf|nuclei|zgrab|skipfish|wafw00f|whatweb|commix|dalfox|xsser|leaduncover|hydra)'
+    pattern: '(nikto|sqlmap|nmap|masscan|dirbuster|gobuster|wfuzz|wpscan|joomscan|acunetix|nessus|openvas|w3af|arachni|havij|bsqlbf|nuclei|zgrab|skipfish|wafw00f|whatweb|commix|dalfox|xsser|leaduncover|hydra|fuzz faster u fool|feroxbuster|httpx - open-source|tsunamisecurityscanner|netsparker|jorgee|zmeu|morfeus|fimap|jbrofuzz|webshag|wprecon|libwhisker|\bbfac\b|\bartex\b|spa-api-recon|hexstrike|cyberstrikeai)'
   - id: waf-ua-research-scanner
     name: Internet-wide research scanner
     category: scanners
@@ -32,7 +32,9 @@ rules:
     severity: 2
     action: log
     no_session: false
-    pattern: '^(curl/[0-9]|wget/[0-9]|python-requests|go-http-client|okhttp|java/[0-9]|libwww)'
+    # go-http-client and norma are also what the ARTEX AI scanner sends by
+    # default; other programs do too, hence log only
+    pattern: '^(curl/[0-9]|wget/[0-9]|python-requests|python-httpx|go-http-client|norma/[0-9]|okhttp|java/[0-9]|libwww)'
 
   # ------------------------------------------------ path probes
   # database manager routes are endpoint policies, see data/policies.yaml

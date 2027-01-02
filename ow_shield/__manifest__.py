@@ -28,12 +28,18 @@ Firewall
       rate limits per IP / user / IP+user / request target for signup,
       password-reset, report and list-export bursts. Counters are shared
       by every worker process.
-    * Learning mode (log only) by default, per-rule toggles, live traffic
+    * Learning mode (log only) by default, with a Go Live button that first
+      shows what would be blocked and suggests addresses to allow. Per-rule
+      toggles, live traffic
       log, block page with a signed "recovery link" so you can never lock
       yourself out.
     * Brute-force protection on top of the core login cooldown: per-IP
       failure counters shared across workers, with automatic IP lockout
       and recovery email; a successful login clears the counter.
+    * Scanners and floods: an address that asks for too many missing pages
+      or sends too many requests is logged (default) or blocked for a while.
+      Counted across all worker processes; logged-in employees and allowed
+      addresses do not count.
     * Database master-password brute-force protection: every confirmed
       failed master-password check (web manager, XML-RPC, JSON-RPC)
       counts against one instance-wide per-source counter; past the
@@ -58,9 +64,13 @@ Critical changes & alerts
     * Records new administrators, new API keys, changed bank accounts,
       automations with (suspicious) code and data exports, with who did it
       and from which address. What was rolled back is not reported.
-    * Alerts by e-mail and to ntfy, Mattermost, Slack and Google Chat, from
-      a severity you choose. Queued, so a slow chat server never delays a
-      request or a user.
+    * Reports a backend login from a country that is new for that user, and
+      from two countries within two hours (needs the GeoLite2 database).
+    * Optionally checks the password of administrators, when they log in,
+      against the public data leaks of Have I Been Pwned (off by default).
+    * Alert channels: e-mail, ntfy, Mattermost, Slack, Google Chat and
+      webhook, from a severity you choose. Queued, so a slow chat server never
+      delays a request or a user.
     * Weakening the protection itself (firewall out of Enforce, a watch or an
       alert channel switched off) alerts the recipients from before the
       change.
@@ -88,7 +98,9 @@ Design notes
       registry loading leaves a brief unguarded window after each restart).
     * No data leaves your server (rule updates are bundled, opt-in), except
       the alerts to the chat channels you add yourself. Public blocklists
-      are downloaded only when you switch one on; nothing is uploaded.
+      are downloaded only when you switch one on; nothing is uploaded. The
+      leaked password check, off by default, sends the first 5 characters of
+      a hash: never the password or who it belongs to.
     * The traffic log is sanitised at write time: credential values in
       stored query strings (password, access token, ...) are replaced by
       [redacted] on their way into the row, before anything is stored.
@@ -96,7 +108,7 @@ Design notes
       is a configured trusted proxy (default: localhost), so spoofed XFF
       headers from the internet are ignored.
 """,
-    "version": "19.0.1.2.2",
+    "version": "19.0.1.3.0",
     "category": "Security",
     "author": "Openworx",
     "website": "https://www.openworx.nl",
@@ -128,6 +140,7 @@ Design notes
         "views/res_device_views.xml",
         "views/waf_event_views.xml",
         "views/waf_alert_channel_views.xml",
+        "wizards/wizard_views.xml",
         "views/waf_config_views.xml",
         "views/waf_dashboard_views.xml",
         "views/menus.xml",
