@@ -11,3 +11,6 @@ access_waf_lockout_hit_none,waf.lockout.hit deny-all,model_waf_lockout_hit,base.
 access_waf_login_hit_none,waf.login.hit deny-all,model_waf_login_hit,base.group_user,0,0,0,0
 access_waf_rate_hit_none,waf.rate.hit deny-all,model_waf_rate_hit,base.group_user,0,0,0,0
 access_waf_master_hit_none,waf.master.hit deny-all,model_waf_master_hit,base.group_user,0,0,0,0
+access_waf_event_manager,waf.event manager,model_waf_event,group_waf_manager,1,0,0,0
+access_waf_alert_channel_manager,waf.alert.channel manager,model_waf_alert_channel,group_waf_manager,1,1,1,1
+access_waf_alert_message_none,waf.alert.message deny-all,model_waf_alert_message,base.group_user,0,0,0,0

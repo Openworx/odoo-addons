@@ -8,6 +8,8 @@
               name="Dashboard" action="action_waf_dashboard_client"/>
     <menuitem id="menu_waf_traffic" parent="menu_waf_root" sequence="20"
               name="Traffic Log" action="action_waf_hit"/>
+    <menuitem id="menu_waf_event" parent="menu_waf_root" sequence="22"
+              name="Security Events" action="action_waf_event"/>
     <menuitem id="menu_waf_sessions" parent="menu_waf_root" sequence="25"
               name="Active Sessions" action="action_ow_shield_sessions"/>
     <menuitem id="menu_waf_blocklist" parent="menu_waf_root" sequence="30"
@@ -22,6 +24,8 @@
               name="Security Scans" action="action_waf_scan"/>
     <menuitem id="menu_waf_findings" parent="menu_waf_root" sequence="60"
               name="Findings" action="action_waf_finding"/>
+    <menuitem id="menu_waf_alert_channel" parent="menu_waf_root" sequence="80"
+              name="Alert Channels" action="action_waf_alert_channel"/>
     <menuitem id="menu_waf_config" parent="menu_waf_root" sequence="90"
               name="Configuration" action="action_waf_config"/>
 </odoo>

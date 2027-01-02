@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_waf_alert_channel_list" model="ir.ui.view">
+        <field name="name">waf.alert.channel.list</field>
+        <field name="model">waf.alert.channel</field>
+        <field name="arch" type="xml">
+            <list decoration-danger="last_error">
+                <field name="name"/>
+                <field name="kind"/>
+                <field name="last_sent"/>
+                <field name="last_error"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_waf_alert_channel_form" model="ir.ui.view">
+        <field name="name">waf.alert.channel.form</field>
+        <field name="model">waf.alert.channel</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_send_test" type="object"
+                            string="Send Test Message" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived"
+                            bg_color="text-bg-danger" invisible="active"/>
+                    <group>
+                        <group>
+                            <field name="active" invisible="1"/>
+                            <field name="name" placeholder="Security team"/>
+                            <field name="kind"/>
+                            <field name="url" password="1"/>
+                            <field name="token" password="1"
+                                   invisible="kind != 'ntfy'"/>
+                        </group>
+                        <group>
+                            <field name="last_sent"/>
+                            <field name="last_error"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">
+                        <p invisible="kind != 'ntfy'">
+                            The address of the topic, for example
+                            https://ntfy.example.com/odoo. On a server without
+                            access control everyone who knows the topic name
+                            can read the alerts: choose a name nobody can
+                            guess, or protect the topic and enter an access
+                            token.
+                        </p>
+                        <p invisible="kind == 'ntfy'">
+                            Create an incoming webhook in the chat service and
+                            paste its address here.
+                        </p>
+                        <p>
+                            The channel receives every alert that is also sent
+                            by e-mail. Recovery links are only in the e-mail.
+                        </p>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_waf_alert_channel" model="ir.actions.act_window">
+        <field name="name">Alert Channels</field>
+        <field name="res_model">waf.alert.channel</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'active_test': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Send alerts to your chat</p>
+            <p>Supports ntfy, Mattermost, Slack and Google Chat.</p>
+        </field>
+    </record>
+</odoo>

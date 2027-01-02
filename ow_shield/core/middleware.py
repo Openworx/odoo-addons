@@ -1596,6 +1596,9 @@ def _apply_lockout(dbname, req, decision, snap, environ,
                     f"afterwards.</p>"
                     f"<p>Entry: {entry.network} expires automatically.</p>"
                 ),
+                chat=f"{ip} was blocked (rule: "
+                     f"{decision.get('rule_name')}).\n"
+                     f"{env['waf.event']._instance_line()}",
             )
             cr.commit()
     except Exception:

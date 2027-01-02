@@ -2,7 +2,8 @@
     "name": "OW Shield – Web Application Firewall & Security",
     "summary": "Web application firewall & security suite: IP blocks, country blocks, attack "
                "rules, endpoint & rate policies, brute-force lockouts, active session control, "
-               "live traffic log, scanner and grade.",
+               "alerts on critical changes by e-mail and chat, live traffic log, "
+               "scanner and grade.",
     "description": """
 OW Shield - a web application firewall that runs
 inside Odoo itself (no nginx rules required), plus a security scanner and
@@ -50,6 +51,21 @@ Session control
       parameter (shared by every database) is never written, and a value
       you set there yourself is never removed either.
 
+Critical changes & alerts
+    * Records new administrators, new API keys, changed bank accounts,
+      automations with (suspicious) code and data exports, with who did it
+      and from which address. What was rolled back is not reported.
+    * Alerts by e-mail and to ntfy, Mattermost, Slack and Google Chat, from
+      a severity you choose. Queued, so a slow chat server never delays a
+      request or a user.
+    * Weakening the protection itself (firewall out of Enforce, a watch or an
+      alert channel switched off) alerts the recipients from before the
+      change.
+    * Account numbers are masked, and keys, code and recovery links never
+      reach a chat channel.
+    * Changes made while installing or updating modules, or directly in the
+      database, are not detected.
+
 Scanner / healthcheck
     * Read-only audit of server & app configuration (list_db, master
       password, dbfilter, demo data, admin hygiene, 2FA coverage, API keys,
@@ -67,7 +83,8 @@ Design notes
       databases are listed in the server option `db_name = <dbname>` (Odoo
       then preloads each worker's registry at boot; without it, lazy
       registry loading leaves a brief unguarded window after each restart).
-    * No data ever leaves your server (rule updates are bundled, opt-in).
+    * No data leaves your server (rule updates are bundled, opt-in), except
+      the alerts to the chat channels you add yourself.
     * The traffic log is sanitised at write time: credential values in
       stored query strings (password, access token, ...) are replaced by
       [redacted] on their way into the row, before anything is stored.
@@ -75,7 +92,7 @@ Design notes
       is a configured trusted proxy (default: localhost), so spoofed XFF
       headers from the internet are ignored.
 """,
-    "version": "19.0.1.0.1",
+    "version": "19.0.1.1.0",
     "category": "Security",
     "author": "Openworx",
     "website": "https://www.openworx.nl",
@@ -103,6 +120,8 @@ Design notes
         "views/waf_scan_views.xml",
         "views/waf_finding_views.xml",
         "views/res_device_views.xml",
+        "views/waf_event_views.xml",
+        "views/waf_alert_channel_views.xml",
         "views/waf_config_views.xml",
         "views/waf_dashboard_views.xml",
         "views/menus.xml",

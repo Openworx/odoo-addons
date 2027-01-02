@@ -1,4 +1,6 @@
 from . import waf_config
+from . import waf_alert_channel
+from . import waf_event
 from . import waf_rule
 from . import waf_endpoint_policy
 from . import waf_exception

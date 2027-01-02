@@ -3622,3 +3622,33 @@ class TestFirewallHttp(HttpCase):
         req = middleware._extract(environ, snap, None, db)
         self.assertIsNone(req["norm_body"])
         self.assertIs(environ["wsgi.input"], stream, "body not touched")
+
+    def test_91_lockout_reaches_chat_without_recovery_link(self):
+        ip = "203.0.113.191"
+        self._dbwrite(lambda env: env["waf.alert.channel"].create({
+            "name": "test_91", "kind": "ntfy",
+            "url": "https://ntfy.invalid/test-91"}))
+        middleware._recent_alerts.clear()
+        middleware._alert_history.clear()
+        try:
+            middleware._apply_lockout(
+                self.env.cr.dbname, {"ip": ip},
+                {"rule_name": "Test block rule", "auto_hits": 10}, None,
+                {"HTTP_HOST": "x.example", "wsgi.url_scheme": "http"})
+            title, body = self._dbread(lambda env: [
+                (m.title, m.body) for m in env["waf.alert.message"].search(
+                    [("channel_id.name", "=", "test_91")])][0])
+            self.assertEqual(title, "OW Shield: automatic IP block applied")
+            self.assertIn(ip, body)
+            self.assertNotIn("recover", body)
+        finally:
+            self._dbwrite(lambda env: (
+                env["waf.alert.channel"].search(
+                    [("name", "=", "test_91")]).unlink(),
+                env["mail.mail"].sudo().search(
+                    [("subject", "=like", "OW Shield%")]).unlink(),
+                env["waf.event"].search([]).unlink(),
+                env["waf.ip.entry"].search(
+                    [("network", "=", ip + "/32")]).unlink()))
+            middleware._recent_alerts.clear()
+            middleware._alert_history.clear()

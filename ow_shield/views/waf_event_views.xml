@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_waf_event_list" model="ir.ui.view">
+        <field name="name">waf.event.list</field>
+        <field name="model">waf.event</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0"
+                  decoration-danger="severity == 'critical'"
+                  decoration-warning="severity == 'high'">
+                <field name="create_date" string="Date"/>
+                <field name="severity"/>
+                <field name="kind"/>
+                <field name="name"/>
+                <field name="detail" optional="show"/>
+                <field name="login" string="By"/>
+                <field name="ip"/>
+                <field name="notified" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_waf_event_form" model="ir.ui.view">
+        <field name="name">waf.event.form</field>
+        <field name="model">waf.event</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="create_date" string="Date"/>
+                            <field name="severity"/>
+                            <field name="kind"/>
+                        </group>
+                        <group>
+                            <field name="user_id"/>
+                            <field name="login"/>
+                            <field name="ip"/>
+                            <field name="notified"/>
+                        </group>
+                    </group>
+                    <group string="Details">
+                        <field name="detail" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_waf_event_search" model="ir.ui.view">
+        <field name="name">waf.event.search</field>
+        <field name="model">waf.event</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="detail"/>
+                <field name="login"/>
+                <field name="ip"/>
+                <filter name="high" string="High &amp; above"
+                        domain="[('severity','in',['critical','high'])]"/>
+                <separator/>
+                <filter name="create_date" string="Date" date="create_date"/>
+                <filter name="group_kind" string="Kind"
+                        context="{'group_by': 'kind'}"/>
+                <filter name="group_login" string="By"
+                        context="{'group_by': 'login'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_waf_event" model="ir.actions.act_window">
+        <field name="name">Security Events</field>
+        <field name="res_model">waf.event</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No critical changes yet</p>
+            <p>New administrators and API keys, changed bank accounts,
+               automations with code and data exports are recorded here.</p>
+        </field>
+    </record>
+</odoo>

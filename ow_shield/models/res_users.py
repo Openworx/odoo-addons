@@ -20,6 +20,16 @@ LOGIN_FAIL_MAX_KEYS = 4096
 class ResUsers(models.Model):
     _inherit = "res.users"
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        self.env["waf.event"]._before_rights_change()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if "group_ids" in vals or "active" in vals:
+            self.env["waf.event"]._before_rights_change()
+        return super().write(vals)
+
     def _waf_login_environ(self):
         """WSGI environ behind this authentication attempt, or None.
 
@@ -268,6 +278,8 @@ class ResUsers(models.Model):
                     % (ip, hits, base_url or "this instance",
                        base_url, token, base_url, token)
                 ),
+                chat="%s was blocked after %d failed login attempts.\n%s"
+                     % (ip, hits, env["waf.event"]._instance_line()),
             )
             cr.commit()
         _logger.warning("WAF: login brute-force lockout applied to %s", network)
